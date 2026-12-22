@@ -1,6 +1,9 @@
 # (c) GPL 2007 Karel 'Clock' Kulhavy, Twibright Labs; Python port 2026
 """The wording the window shows, kept in one module with no Qt."""
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from optar import cli
@@ -1239,3 +1242,21 @@ def test_the_version_help_escapes_a_bare_percent_for_argparse(catalogues):
     finally:
         i18n.set_language("en")
     assert text.cli_version_help() == "print the version and exit"
+
+
+def test_only_text_imports_i18n_in_the_window():
+    """``text.py`` is the window's one door to the catalogues."""
+    found = []
+    for path in sorted(Path(text.__file__).parent.rglob("*.py")):
+        if path.name == "text.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            if any(f"{name}.".startswith("optar.i18n.") for name in names):
+                found.append(path.name)
+    assert found == []

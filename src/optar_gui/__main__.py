@@ -7,7 +7,7 @@ import argparse
 import os
 import sys
 
-from optar import __version__, i18n
+from optar import __version__
 from optar_gui import text
 
 __all__ = ["main"]
@@ -25,11 +25,11 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    previous = i18n.language()
+    previous = text.language()
     try:
         return _main(argv)
     finally:
-        i18n.set_language(previous)
+        text.set_language(previous)
 
 
 def _main(argv: list[str] | None) -> int:
@@ -42,7 +42,7 @@ def _main(argv: list[str] | None) -> int:
     )
 
     # A windowed build has no stdout or stderr (None): it then limits nothing.
-    i18n.set_language(
+    text.set_language(
         choose_language(
             os.environ,
             stream_encoding(sys.stdout),
@@ -64,7 +64,7 @@ def _main(argv: list[str] | None) -> int:
         return 2
     if args.self_test:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        i18n.set_language("en")
+        text.set_language("en")
         from optar_gui.selftest import run_self_test
 
         return run_self_test()
@@ -74,7 +74,7 @@ def _main(argv: list[str] | None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1] or ["optar-gui"])
     from optar_gui import language
 
-    i18n.set_language(language.at_start())
+    text.set_language(language.at_start())
     from optar_gui.main_window import MainWindow
 
     window = MainWindow()

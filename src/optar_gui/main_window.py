@@ -6,7 +6,6 @@ from __future__ import annotations
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtWidgets import QMainWindow, QMessageBox, QTabWidget, QWidget
 
-from optar import i18n
 from optar_gui import language, text
 from optar_gui.dialogs import ask
 from optar_gui.read_tab import ReadController, ReadTab
@@ -41,7 +40,7 @@ class MainWindow(QMainWindow):
         group = QActionGroup(self)
         group.setExclusive(True)
         chosen = language.saved()
-        entries = [(None, ""), *i18n.languages().items()]
+        entries = [(None, ""), *text.languages().items()]
         for code, name in entries:
             action = QAction(name.replace("&", "&&"), self)  # no mnemonic from a name
             action.setCheckable(True)
@@ -57,7 +56,7 @@ class MainWindow(QMainWindow):
         words the whole window in it. Nothing else changes: the selection, the
         current tab, entered text and running work stay as they are."""
         language.save(code)
-        i18n.set_language(code if code is not None else language.at_start())
+        text.set_language(code if code is not None else language.at_start())
         for action in self.language_menu.actions():
             action.setChecked(action.data() == code)
         self.retranslate()

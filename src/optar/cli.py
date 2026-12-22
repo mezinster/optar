@@ -82,7 +82,9 @@ def choose_language(
     names = [environ.get(key) for key in ("OPTAR_LANG", "LC_ALL", "LC_MESSAGES", "LANG")]
     code = i18n.pick_language([*names, system]) or "en"
     try:
-        i18n.catalogue(code)  # read here, so that a malformed one gives English
+        # Read here: a catalogue that cannot be read is not among the languages.
+        if code != "en" and code not in i18n.languages():
+            return "en"
         fits = all(
             i18n.encodable(code, encoding, TERMINAL_TABLES)
             for encoding in encodings

@@ -67,8 +67,15 @@ def _flatten(data: dict, prefix: str = "") -> dict:
 
 
 def _load(code: str) -> dict | None:
+    """The flat catalogue of a language, or None when it is absent: without a file
+    or, for another language than English, one that cannot be read."""
     if code not in _cache:
-        data = _read(code) if code in ORDER else None
+        try:
+            data = _read(code) if code in ORDER else None
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError):
+            if code == "en":
+                raise
+            data = None
         _cache[code] = None if data is None else _flatten(data)
     return _cache[code]
 

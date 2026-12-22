@@ -20,7 +20,6 @@ import time
 
 import numpy as np
 
-from optar import i18n
 from optar.container import page_payload, read_header, unwrap, wrap
 from optar.decoder import decode_page
 from optar.encoder import encode
@@ -124,14 +123,14 @@ def _protected_check() -> bool:
 
 def _catalogues_check() -> bool:
     """Every catalogue loads and answers; the language is put back afterwards."""
-    previous = i18n.language()
+    previous = text.language()
     try:
-        codes = list(i18n.languages())
-        ok = "en" in codes
+        codes = tuple(text.languages())
+        ok = codes == text.language_codes()
         for code in codes:
-            ok = ok and i18n.set_language(code) == code and bool(text.READ_TAB)
+            ok = ok and text.set_language(code) == code and bool(text.READ_TAB)
     finally:
-        i18n.set_language(previous)
+        text.set_language(previous)
     # The report is English, whatever the number of languages.
     if len(codes) == 1:
         loaded = "loaded the catalogue of 1 language"
@@ -197,8 +196,8 @@ def run_self_test() -> int:
     """Run the self-test off-screen; print one line per check (to SELF_TEST_LOG
     when there is no console); 0 if all pass, else 1."""
     global _log
-    previous = i18n.language()
-    i18n.set_language("en")  # the report lines stay English
+    previous = text.language()
+    text.set_language("en")  # the report lines stay English
     if sys.stdout is None:
         _log = open(os.path.join(tempfile.gettempdir(), SELF_TEST_LOG), "w", encoding="utf-8")
     try:
@@ -211,7 +210,7 @@ def run_self_test() -> int:
             return 1
         return 0 if passed else 1
     finally:
-        i18n.set_language(previous)
+        text.set_language(previous)
         if _log is not None:
             _log.close()
             _log = None

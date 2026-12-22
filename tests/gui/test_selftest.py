@@ -1,6 +1,9 @@
 # (c) GPL 2007 Karel 'Clock' Kulhavy, Twibright Labs; Python port 2026
 """The hidden self-test that release builds run."""
 
+import tomllib
+
+from optar import i18n
 from optar_gui.selftest import run_self_test
 
 
@@ -55,6 +58,21 @@ def test_self_test_fails_when_protected_pages_do_not_verify(qapp, capsys, monkey
     assert run_self_test() == 1
     fails = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
     assert len(fails) == 1 and "Large" in fails[0]
+
+
+def test_the_self_test_fails_when_a_catalogue_does_not_load(qapp, capsys, monkeypatch):
+    real = i18n._read
+
+    def read(code):
+        if code == "pl":
+            raise tomllib.TOMLDecodeError("bad", "x = ", 4)
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", read)
+    assert run_self_test() != 0
+    fails = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
+    assert fails == [f"FAIL loaded the catalogues of {len(i18n.ORDER) - 1} languages"]
 
 
 def test_without_a_console_the_report_goes_to_a_log_file(qapp, monkeypatch, tmp_path):

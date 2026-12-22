@@ -40,6 +40,8 @@ from optar_gui.document import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from optar.container import Unwrapped
     from optar.format import Layout
     from optar_gui.document import Document
@@ -248,6 +250,44 @@ def __getattr__(name: str) -> str:
             if not _missing(e, key):
                 raise
     raise AttributeError(name)
+
+
+# The window's doors to the choice of language (``optar.i18n``).
+
+
+def language() -> str:
+    """The current language code."""
+    from optar import i18n
+
+    return i18n.language()
+
+
+def set_language(code: str | None) -> str:
+    """Select the language; unknown or None gives English. Returns it."""
+    from optar import i18n
+
+    return i18n.set_language(code)
+
+
+def languages() -> dict[str, str]:
+    """Language code to its own name, for each catalogue that can be read."""
+    from optar import i18n
+
+    return i18n.languages()
+
+
+def pick_language(names: Iterable[str | None]) -> str | None:
+    """The first of ``names`` (such as ``ru_RU``) that names a language present."""
+    from optar import i18n
+
+    return i18n.pick_language(names)
+
+
+def language_codes() -> tuple[str, ...]:
+    """The code of every language the program has, whether or not it loads."""
+    from optar import i18n
+
+    return i18n.ORDER
 
 
 def button(name: str) -> str:

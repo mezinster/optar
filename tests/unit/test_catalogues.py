@@ -355,10 +355,13 @@ def _answer_problem(where: str, annotation: str, result) -> str | None:
 
 
 COMBINATION_LIMIT = 20_000
+# Functions of text.py that choose the language and word nothing.
+LANGUAGE_DOORS = {"language", "set_language", "languages", "pick_language", "language_codes"}
 
 
 def text_function_problems(code: str, limit: int = COMBINATION_LIMIT) -> list[str]:
-    """Call every public function of text.py in language ``code`` with examples."""
+    """Call every public function of text.py in language ``code`` with examples,
+    but for ``LANGUAGE_DOORS``."""
     from optar_gui import text
 
     objects, scalars = _object_examples(), _scalar_examples()
@@ -367,7 +370,7 @@ def text_function_problems(code: str, limit: int = COMBINATION_LIMIT) -> list[st
     i18n.set_language(code)
     try:
         for fname, func in sorted(inspect.getmembers(text, inspect.isfunction)):
-            if fname.startswith("_") or func.__module__ != text.__name__:
+            if fname.startswith("_") or fname in LANGUAGE_DOORS or func.__module__ != text.__name__:
                 continue
             params = list(inspect.signature(func).parameters.values())
             try:

@@ -1,6 +1,7 @@
 # (c) GPL 2007 Karel 'Clock' Kulhavy, Twibright Labs; Python port 2026
 """The catalogue module: plural rules, lookup, fallback, language choice."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -284,3 +285,42 @@ def test_the_accepted_formats_read_as_the_native_readers_asked(tmp_path):
                          ("tr", "BMP, PGM/PPM ya da JPEG")):
         i18n.set_language(code)
         assert joined in i18n.error_text(e)
+
+
+def _break_catalogue(monkeypatch, broken, error):
+    """Reading the catalogue of ``broken`` raises ``error``."""
+    real = i18n._read
+
+    def read(code):
+        if code == broken:
+            raise error
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", read)
+
+
+@pytest.mark.parametrize("error", [
+    tomllib.TOMLDecodeError("bad", "x = ", 4),
+    UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+], ids=["toml", "utf-8"])  # fmt: skip
+def test_a_malformed_catalogue_counts_as_absent(monkeypatch, error):
+    _break_catalogue(monkeypatch, "ru", error)
+    assert "ru" not in i18n.languages() and "en" in i18n.languages()
+    assert i18n.set_language("ru") == "en"
+    assert i18n.catalogue("ru") == {}
+
+
+def test_an_unreadable_catalogue_counts_as_absent(monkeypatch):
+    _break_catalogue(monkeypatch, "ru", PermissionError(13, "Permission denied", "ru.toml"))
+    assert "ru" not in i18n.languages() and "en" in i18n.languages()
+    assert i18n.set_language("ru") == "en"
+    assert i18n.catalogue("ru") == {}
+
+
+def test_a_malformed_english_catalogue_still_raises(monkeypatch):
+    # Undone here: the fixtures that put English back after a test read it.
+    with monkeypatch.context() as patch:
+        _break_catalogue(patch, "en", tomllib.TOMLDecodeError("bad", "x = ", 4))
+        with pytest.raises(tomllib.TOMLDecodeError):
+            i18n.languages()
