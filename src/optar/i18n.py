@@ -87,7 +87,7 @@ def catalogue(code: str) -> dict[str, str | dict[str, str]]:
 
 
 def languages() -> dict[str, str]:
-    """Language code to its own name, for each catalogue present, in ORDER."""
+    """Language code to its own name, for each catalogue that can be read, in ORDER."""
     found = {}
     for code in ORDER:
         flat = _load(code)
@@ -227,12 +227,12 @@ def listing(key: str, count: int, /, **values: object) -> str:
 
 
 def pick_language(candidates: Iterable[str | None]) -> str | None:
-    """The first candidate (such as ``ru_RU.UTF-8``) that names a language present.
+    """The first candidate (such as ``ru_RU.UTF-8``) that names a supported language.
     The ``C`` or ``POSIX`` locale, reached first, gives English: scripts and bug
     reports rely on its output being untranslated.
 
-    Only the catalogue files' presence is looked at: no catalogue is read, so a
-    malformed one stops nothing here."""
+    A language whose catalogue is absent or cannot be read is skipped. Only the
+    candidates' catalogues are read; English, the fallback, is only looked for."""
     for name in candidates:
         if not name:
             continue
@@ -243,7 +243,7 @@ def pick_language(candidates: Iterable[str | None]) -> str | None:
                 break
         if code in ("c", "posix"):
             return "en"
-        if code in ORDER and _exists(code):
+        if _exists(code) if code == "en" else _load(code) is not None:
             return code
     return None
 

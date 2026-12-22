@@ -82,8 +82,8 @@ def choose_language(
     names = [environ.get(key) for key in ("OPTAR_LANG", "LC_ALL", "LC_MESSAGES", "LANG")]
     code = i18n.pick_language([*names, system]) or "en"
     try:
-        # Read here: a catalogue that cannot be read is not among the languages.
-        if code != "en" and code not in i18n.languages():
+        # An absent or unreadable catalogue is empty; only this one is read.
+        if code != "en" and not i18n.catalogue(code):
             return "en"
         fits = all(
             i18n.encodable(code, encoding, TERMINAL_TABLES)
@@ -92,9 +92,9 @@ def choose_language(
         )
     except LookupError:  # an encoding Python does not know
         return "en"
-    except ValueError:  # a malformed catalogue (TOMLDecodeError, UnicodeDecodeError)
+    except ValueError:  # English's is malformed (others then count as absent)
         return "en"
-    except OSError:  # an unreadable one (PermissionError, say)
+    except OSError:  # English's is unreadable (PermissionError, say)
         return "en"
     return code if fits else "en"
 

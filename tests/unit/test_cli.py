@@ -1236,6 +1236,23 @@ def test_choose_language_uses_the_system_language_last(catalogues):
     assert choose_language({"LANG": "C"}, "utf-8", system="ru_RU") == "en"
 
 
+def test_choosing_a_language_reads_only_that_catalogue(monkeypatch):
+    from optar import i18n
+    from optar.cli import choose_language
+
+    real = i18n._read
+    read = []
+
+    def counted(code):
+        read.append(code)
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", counted)
+    assert choose_language({"LANG": "ru_RU"}, "utf-8") == "ru"
+    assert read == ["ru"]
+
+
 def test_messages_follow_the_language(tmp_path, infile, capsys, monkeypatch, catalogues):
     catalogues.add(
         "ru",

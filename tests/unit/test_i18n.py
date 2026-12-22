@@ -192,15 +192,14 @@ def test_encodable_looks_only_at_the_tables_named(catalogues):
     assert i18n.encodable("ru", "cp1252", ("gui.c",))  # a table, not a prefix of a name
 
 
-def test_choosing_a_language_reads_no_catalogue(monkeypatch):
-    """Only the files' presence counts: a malformed catalogue stops nothing there."""
+def test_picking_a_language_reads_only_the_candidates(monkeypatch):
     read = []
     monkeypatch.setattr(i18n, "_cache", {})
-    monkeypatch.setattr(i18n, "_read", lambda code: read.append(code))
-    assert i18n.pick_language(["ru_RU.UTF-8"]) == "ru"
+    monkeypatch.setattr(i18n, "_read", lambda code: read.append(code) or {})
+    assert i18n.pick_language(["ru_RU.UTF-8", "uk"]) == "ru"
     assert i18n.pick_language(["xx", "de_DE", "pl"]) == "pl"
-    assert i18n.pick_language(["de_DE", None, ""]) is None
-    assert read == []
+    assert i18n.pick_language(["de_DE", None, "", "C", "it"]) == "en"
+    assert read == ["ru", "pl"]
 
 
 def test_a_language_without_a_file_is_not_picked(catalogues):
@@ -323,6 +322,17 @@ def test_an_unreadable_catalogue_counts_as_absent(monkeypatch):
     assert "ru" not in i18n.languages() and "en" in i18n.languages()
     assert i18n.set_language("ru") == "en"
     assert i18n.catalogue("ru") == {}
+
+
+@pytest.mark.parametrize("error", [
+    tomllib.TOMLDecodeError("bad", "x = ", 4),
+    PermissionError(13, "Permission denied", "ru.toml"),
+], ids=["toml", "permission"])  # fmt: skip
+def test_an_unreadable_catalogue_is_not_picked(monkeypatch, error):
+    _break_catalogue(monkeypatch, "ru", error)
+    assert i18n.pick_language(["ru", "pl"]) == "pl"
+    assert i18n.pick_language(["ru_RU", "C"]) == "en"
+    assert i18n.pick_language(["ru"]) is None
 
 
 def test_a_malformed_english_catalogue_still_raises(monkeypatch):
