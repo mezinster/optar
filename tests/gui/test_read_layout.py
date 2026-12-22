@@ -11,16 +11,17 @@ platform's font first: the rehearsal on Linux of a platform whose font is wider.
 
 import threading
 
+import numpy as np
 import pytest
-from PySide6.QtCore import QModelIndex, QRect, Qt
-from PySide6.QtGui import QFont, QFontMetrics, QTextDocument
+from PySide6.QtCore import QModelIndex, QRect, QSize, Qt
+from PySide6.QtGui import QFont, QFontMetrics, QImage, QTextDocument
 from PySide6.QtGui import Qt as GuiQt
-from PySide6.QtWidgets import QPushButton, QRadioButton, QStyle, QStyleOptionViewItem
+from PySide6.QtWidgets import QLabel, QPushButton, QRadioButton, QStyle, QStyleOptionViewItem
 
 from optar import get_layout, i18n
 from optar_gui import text
 from optar_gui.document import Health, PageView, Progress
-from optar_gui.elided import plain_tooltip
+from optar_gui.elided import ElidedLabel, plain_tooltip
 from optar_gui.main_window import MainWindow
 from optar_gui.read_tab import ReadController
 from optar_gui.work import Cancelled, ScanWork, process_scan
@@ -206,12 +207,18 @@ def test_a_saved_file_note_does_not_widen_the_window(qtbot, make_window):
 
 
 def at_its_minimum_size(qtbot, window):
-    """Makes the window as small as its layout allows, once that has settled: a changed
-    text reaches the window's own minimum only after a few queued layout passes."""
+    """Makes the window as small as its layout allows."""
+    resized(qtbot, window, None)
+
+
+def resized(qtbot, window, size):
+    """Gives the window ``size`` (its minimum: None), or as much more as it needs, once
+    that has settled: a changed text reaches the window's own minimum only after a few
+    queued layout passes."""
     tab = window.tabs.currentWidget()
 
     def settled():
-        window.resize(window.minimumSizeHint())
+        window.resize(window.minimumSizeHint() if size is None else QSize(*size))
         return tab.height() >= tab.minimumSizeHint().height()
 
     qtbot.wait(50)
@@ -237,6 +244,44 @@ def details():
         "unbreakable": f"{3 * UNBREAKABLE}\n{reason}",
         "fullest": "\n".join((*text.spare_detail(page, LONG, 3), coarse)),
     }
+
+
+# Font sizes, as multiples of the font in use, at which the height of a line rounds
+# differently (at 1.1 and 1.75 times the Linux font QFontMetrics.lineSpacing() is
+# less than the height Qt gives a line of text).
+ROUNDING_SCALES = (1, 1.1, 1.75)
+
+
+def scaled(font, scale):
+    bigger = QFont(font)
+    bigger.setPointSizeF(font.pointSizeF() * scale)
+    return bigger
+
+
+def line_height(label):
+    """The height Qt gives a line of the text of ``label`` (a character from another
+    font can make it higher than the label's own font does)."""
+    line = "x" + label.text().replace("\n", " ")
+    return label.fontMetrics().boundingRect(QRect(0, 0, 1 << 20, 10_000), 0, line).height()
+
+
+def drawn_height(label):
+    """The height Qt needs for what ``label`` draws: QLabel's own height for a text it
+    shows whole, and the height of the lines shown for one that is elided or broken."""
+    shown = label.shown_text()
+    lines = label.fontMetrics().boundingRect(QRect(0, 0, 10_000, 10_000), 0, shown).height()
+    if shown.endswith("…") or not label.text():
+        return lines
+    return max(lines, QLabel.heightForWidth(label, label.width()))
+
+
+def ink_rows(label, height):
+    """How many rows of pixels ``label`` draws on when it is ``height`` high."""
+    label.resize(label.width(), height)
+    image = label.grab().toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+    pixels = np.frombuffer(image.constBits(), np.uint8)
+    pixels = pixels.reshape(image.height(), image.bytesPerLine())[:, : image.width()]
+    return int((pixels != pixels[0, -1]).any(axis=1).sum())
 
 
 def show_in_read_tab(tab, *, summary="", caution=False, detail=""):
@@ -285,6 +330,82 @@ def test_no_read_button_is_cut_at_the_minimum_size(qtbot, make_window):
 
 
 @quiet
+@pytest.mark.parametrize("selectable", [False, True])
+def test_an_elided_label_is_high_enough_for_every_row_of_its_text(qtbot, font_scale, selectable):
+    """Compared in pixels with the same label given more height than it asks for."""
+    cut = []
+    for scale in (*ROUNDING_SCALES, 1.25, 1.5):
+        for name, words in {
+            "words": 4 * "Scan it at 600 dpi. ",
+            "elided": 60 * "my old papers ",
+            "broken": f"{UNBREAKABLE}\ngy",
+            "tall glyphs": "\n".join(5 * ["\u4e00\u4e01 gy"]),
+            "tall glyphs, elided": 200 * "\u4e00\u4e01 gy ",
+        }.items():
+            label = ElidedLabel(lines=6)
+            qtbot.addWidget(label)
+            label.setFont(scaled(label.font(), scale))
+            if selectable:
+                label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            label.setText(words)
+            label.resize(300, 10)
+            asked = label.heightForWidth(300)
+            if ink_rows(label, asked) < ink_rows(label, asked + 100):
+                cut.append((scale, name, asked, drawn_height(label)))
+            if label.minimumSizeHint().height() < asked:  # what the window has room for
+                cut.append((scale, name, "minimum", label.minimumSizeHint().height(), asked))
+    assert not cut
+
+
+@quiet
+def test_no_elided_label_of_the_window_is_lower_than_what_it_draws(
+    qtbot, qapp, make_window, tmp_path
+):
+    source = tmp_path / LONG
+    source.write_bytes(bytes(1000))
+    font = QFont(qapp.font())
+    cut = {}
+
+    def check(label, scale, code, name):
+        assert label.isVisible() and label.text(), (scale, code, name)
+        if label.height() < drawn_height(label):
+            found = cut.setdefault((scale, name), {})
+            found[code] = (label.height(), drawn_height(label))
+
+    for scale in ROUNDING_SCALES:
+        qapp.setFont(scaled(font, scale))
+        for code in i18n.ORDER:
+            window = make_window(Stepper(), language=code)
+            tab = window.read_tab
+            for detail in ("two lines", "fullest"):
+                show_in_read_tab(tab, summary=WORDY_PATH, detail=details()[detail])
+                for size in ("default", "minimum"):
+                    resized(qtbot, window, DEFAULT_SIZE if size == "default" else None)
+                    check(tab.detail, scale, code, f"detail, {detail}, {size}")
+                    check(tab.summary, scale, code, f"summary, {size}")
+            window.tabs.setCurrentIndex(1)
+            tab = window.write_tab
+            tab.set_file(str(source))
+            qtbot.waitUntil(lambda tab=tab: tab.prepared, timeout=TIMEOUT)
+            tab.name_edit.setText("\u0430\u0431\u4e00.tar")
+            tab._show_status(text.Words(text.created_message, f"/home/u/{LONG}.pdf", 1))
+            at_its_minimum_size(qtbot, window)
+            check(tab.status, scale, code, "status")
+            check(tab.warning, scale, code, "warning")
+            window.close()
+    assert not cut, "\n".join(f"{where}: {codes}" for where, codes in cut.items())
+
+
+def whole_if_there_is_room(tab):
+    """Whether the detail is shown whole, or would not fit whole even with the preview
+    at its least height (Russian in the wide font, at the default size)."""
+    if not tab.detail.shown_text().endswith("…"):
+        return True
+    room = tab.detail.height() + tab.preview.height() - tab.preview.minimumSizeHint().height()
+    return QLabel.heightForWidth(tab.detail, tab.detail.width()) > room
+
+
+@quiet
 def test_the_detail_is_whole_where_there_is_room_and_elided_at_the_minimum_size(
     qtbot, make_window
 ):
@@ -295,7 +416,7 @@ def test_the_detail_is_whole_where_there_is_room_and_elided_at_the_minimum_size(
         show_in_read_tab(tab, detail=details()["fullest"])
         qtbot.wait(50)
         assert (window.width(), window.height()) == DEFAULT_SIZE
-        assert not label.shown_text().endswith("…"), code
+        assert whole_if_there_is_room(tab), code
         least = window.minimumSizeHint()
         # What the present size shows does not keep the window from being made small.
         show_in_read_tab(tab, detail=3 * details()["unbreakable"])
@@ -303,12 +424,12 @@ def test_the_detail_is_whole_where_there_is_room_and_elided_at_the_minimum_size(
         assert window.minimumSizeHint() == least, (code, window.minimumSizeHint(), least)
         lines = label.shown_text().split("\n")
         assert label.isVisible() and lines[-1].endswith("…"), (code, lines)
-        assert len(lines) * label.fontMetrics().lineSpacing() <= label.height(), code
+        assert drawn_height(label) <= label.height(), code
         assert label.toolTip() == plain_tooltip(label.text())
         window.resize(*DEFAULT_SIZE)  # and it is whole again
         show_in_read_tab(tab, detail=details()["fullest"])
         qtbot.wait(50)
-        assert not label.shown_text().endswith("…"), code
+        assert whole_if_there_is_room(tab), code
 
 
 @quiet
@@ -338,7 +459,7 @@ def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_
         label = tab.summary
         at_its_minimum_size(qtbot, window)
         margins = label.contentsMargins()
-        most = 3 * label.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
+        most = 3 * line_height(label) + margins.top() + margins.bottom()
         for name in (30 * "my old papers " + ".tar", 6 * UNBREAKABLE):
             tab.controller.note = text.Words(text.saved_message, f"/home/u/{name}", 250_000)
             tab.refresh()
@@ -357,7 +478,7 @@ def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_
         window.resize(*DEFAULT_SIZE)
         qtbot.wait(50)
         assert label.shown_text() == label.text()
-        assert label.height() <= max(label.fontMetrics().lineSpacing(), tab.save_button.height())
+        assert label.height() <= max(line_height(label), tab.save_button.height())
 
 
 @quiet
@@ -398,7 +519,7 @@ def assert_three_lines(label, code):
     lines = label.shown_text().split("\n")
     assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
     margins = label.contentsMargins()
-    most = 3 * label.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
+    most = 3 * line_height(label) + margins.top() + margins.bottom()
     assert label.height() <= most, (code, label.height(), most)
     assert label.textFormat() == Qt.TextFormat.PlainText
     assert label.toolTip() == plain_tooltip(label.text()), code

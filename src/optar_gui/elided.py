@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QPainter, QTextLayout, QTextOption
 from PySide6.QtGui import Qt as GuiQt  # Qt.mightBeRichText lives in this one
 from PySide6.QtWidgets import QLabel, QWidget
 
 _ANYWHERE = QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere
+_ALIGNED = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+_FROM_TOP = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+_ANY_ROOM = QRect(0, 0, 1 << 20, 1 << 20)  # to measure text in, without wrapping
 
 
 def _wrapping(mode: QTextOption.WrapMode) -> QTextOption:
@@ -61,10 +64,27 @@ class ElidedLabel(QLabel):
         return "\n".join(self._lines(self.contentsRect().width(), self._most))
 
     def height_in(self, width: int, lines: int) -> int:
-        """The height the text needs at ``width`` when it may take ``lines`` lines."""
+        """The height the text needs at ``width`` when it may take ``lines`` lines.
+
+        Qt is asked for the height of what ``paintEvent`` draws, by the way it draws it:
+        lines counted from the font's metrics can come out lower than Qt lays them
+        (rounding, a character from a taller font), and the last one is cut."""
         margins = self.contentsMargins()
         inner = width - margins.left() - margins.right()
-        return self._height_of(len(self._lines(inner, lines)))
+        if self.text() and self._plain(inner, lines):
+            return super().heightForWidth(width)
+        shown = "\n".join(self._lines(inner, lines))
+        return self._drawn_height(shown or "x") + margins.top() + margins.bottom()
+
+    def line_height(self) -> int:
+        """The height of the text's tallest line, however it is wrapped."""
+        one_line = self._words().replace("\u2028", " ")
+        return max(self._drawn_height("x"), self._drawn_height(one_line))
+
+    def _drawn_height(self, lines: str) -> int:
+        """The height of ``lines`` as ``paintEvent`` draws them itself (measured from the
+        top: centred in the room they could start on half a pixel, and count one more)."""
+        return self.fontMetrics().boundingRect(_ANY_ROOM, _FROM_TOP, lines).height()
 
     def _starts(self, words: str, width: int, most: int, wrap: QTextOption.WrapMode) -> list[int]:
         """Where each line of ``words`` starts, up to one line more than ``most``."""
@@ -96,17 +116,13 @@ class ElidedLabel(QLabel):
     def _words(self) -> str:
         return self.text().replace("\n", "\u2028")  # a line break to QTextLayout
 
-    def _plain(self) -> bool:
+    def _plain(self, width: int, most: int) -> bool:
         """Whether QLabel itself would draw the same lines: none elided, no word broken."""
-        words, width = self._words(), self.contentsRect().width()
-        starts = self._starts(words, width, self._most, _ANYWHERE)
-        return len(starts) <= self._most and starts == self._starts(
-            words, width, self._most, QTextOption.WrapMode.WordWrap
+        words = self._words()
+        starts = self._starts(words, width, most, _ANYWHERE)
+        return len(starts) <= most and starts == self._starts(
+            words, width, most, QTextOption.WrapMode.WordWrap
         )
-
-    def _height_of(self, lines: int) -> int:
-        margins = self.contentsMargins()
-        return lines * self.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
 
     def hasHeightForWidth(self) -> bool:  # noqa: N802
         return True  # QLabel says no while it is empty, and would get the full minimum
@@ -115,17 +131,18 @@ class ElidedLabel(QLabel):
         return self.height_in(width, self._most)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(1, self._height_of(self._most))
+        margins = self.contentsMargins()
+        return QSize(1, self._most * self.line_height() + margins.top() + margins.bottom())
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        if self._plain():
+        if self._plain(self.contentsRect().width(), self._most):
             super().paintEvent(event)  # which also shows what the mouse has selected
             return
         painter = QPainter(self)
         self.style().drawItemText(
             painter,
             self.contentsRect(),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            _ALIGNED,
             self.palette(),
             self.isEnabled(),
             self.shown_text(),

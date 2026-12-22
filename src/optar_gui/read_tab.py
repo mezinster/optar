@@ -973,7 +973,7 @@ class _ScanPane(QWidget):
         done = super().event(event)
         if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
             room = self.height() - self._without_detail(self.width())
-            lines = room // self._detail.fontMetrics().lineSpacing()
+            lines = room // self._detail.line_height()
             self._detail.set_lines(max(DETAIL_LINES, lines))
         return done
 
