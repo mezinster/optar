@@ -17,9 +17,9 @@ from PySide6.QtGui import QFont, QFontMetrics, QTextDocument
 from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtWidgets import QPushButton, QRadioButton, QStyle, QStyleOptionViewItem
 
-from optar import i18n
+from optar import get_layout, i18n
 from optar_gui import text
-from optar_gui.document import Progress
+from optar_gui.document import Health, PageView, Progress
 from optar_gui.elided import plain_tooltip
 from optar_gui.main_window import MainWindow
 from optar_gui.read_tab import ReadController
@@ -225,27 +225,109 @@ WORDY_PATH = ("/home/u/" + "my old papers " * 6)[:76] + ".tar"
 UNBREAKABLE = "n" * 116 + ".tar"
 
 
+def details():
+    """Texts of the detail under the preview, in the current language: a scan with a name
+    of 63 characters, one with a long name that cannot be broken, and the fullest detail
+    a page can have (read by the slower reader, a spare, too coarse)."""
+    reason = text.unreadable_reason(text.NO_PAGE)
+    page = PageView(1, Health.DAMAGED, 1, (), 33, 4, (60_000, 30, 2, 1), slow=True)
+    coarse = text.coarse_scan(203.0, get_layout("a4", "standard"))
+    return {
+        "two lines": f"{LONG}\n{reason}",
+        "unbreakable": f"{3 * UNBREAKABLE}\n{reason}",
+        "fullest": "\n".join((*text.spare_detail(page, LONG, 3), coarse)),
+    }
+
+
+def show_in_read_tab(tab, *, summary="", caution=False, detail=""):
+    """Puts the tab in a state: a saved file's note, the caution, the detail's text."""
+    tab.controller.note = text.Words(text.saved_message, summary, 250_000) if summary else ""
+    tab.refresh()
+    tab.caution.setText(text.untagged_caution() if caution else "")
+    tab.caution.setVisible(caution)
+    tab.detail.setText(detail)
+
+
 @quiet
 def test_no_read_button_is_cut_at_the_minimum_size(qtbot, make_window):
-    cut = []
+    """Whatever stands in the tab's labels: the summary, the caution, the detail."""
+    cut = {}
     for code in i18n.ORDER:
         window = make_window(Stepper(), language=code)
         tab = window.read_tab
-        at_its_minimum_size(qtbot, window)
         pane = tab.splitter.widget(1)
-        for path in (WORDY_PATH, UNBREAKABLE):
-            tab.controller.note = text.Words(text.saved_message, path, 250_000)
-            tab.refresh()
-            qtbot.wait(50)
+        states = {
+            "summary, words": {"summary": WORDY_PATH},
+            "summary, unbreakable": {"summary": UNBREAKABLE},
+            "caution": {"caution": True},
+            **{f"detail, {name}": {"detail": words} for name, words in details().items()},
+            "all": {"summary": WORDY_PATH, "caution": True, "detail": details()["fullest"]},
+        }
+        for name, state in states.items():
+            show_in_read_tab(tab)
+            at_its_minimum_size(qtbot, window)
+            show_in_read_tab(tab, **state)
+            at_its_minimum_size(qtbot, window)
+            assert tab.caution.isVisible() == state.get("caution", False)
+            assert tab.detail.isVisible() and tab.summary.isVisible()
             buttons = [b for b in pane.findChildren(QPushButton) if b.isVisible()]
             assert len(buttons) >= 5
-            cut += [
-                (code, path[:8], button.objectName(), button.geometry(), pane.rect())
-                for button in buttons
-                if not pane.rect().contains(button.geometry())
-                or button.height() < button.minimumSizeHint().height()
-            ]
-    assert not cut
+            for button in buttons:
+                over = button.geometry().bottom() - pane.rect().bottom()
+                if (
+                    not pane.rect().contains(button.geometry())
+                    or button.height() < button.minimumSizeHint().height()
+                ):
+                    cut.setdefault(name, {}).setdefault(code, []).append(
+                        (button.objectName(), over)
+                    )
+    assert not cut, "\n".join(f"{name}: {codes}" for name, codes in cut.items())
+
+
+@quiet
+def test_the_detail_is_whole_where_there_is_room_and_elided_at_the_minimum_size(
+    qtbot, make_window
+):
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code)
+        tab = window.read_tab
+        label = tab.detail
+        show_in_read_tab(tab, detail=details()["fullest"])
+        qtbot.wait(50)
+        assert (window.width(), window.height()) == DEFAULT_SIZE
+        assert not label.shown_text().endswith("…"), code
+        least = window.minimumSizeHint()
+        # What the present size shows does not keep the window from being made small.
+        show_in_read_tab(tab, detail=3 * details()["unbreakable"])
+        at_its_minimum_size(qtbot, window)
+        assert window.minimumSizeHint() == least, (code, window.minimumSizeHint(), least)
+        lines = label.shown_text().split("\n")
+        assert label.isVisible() and lines[-1].endswith("…"), (code, lines)
+        assert len(lines) * label.fontMetrics().lineSpacing() <= label.height(), code
+        assert label.toolTip() == plain_tooltip(label.text())
+        window.resize(*DEFAULT_SIZE)  # and it is whole again
+        show_in_read_tab(tab, detail=details()["fullest"])
+        qtbot.wait(50)
+        assert not label.shown_text().endswith("…"), code
+
+
+@quiet
+def test_the_minimum_height_follows_the_caution_through_a_language_switch(qtbot, make_window):
+    window = make_window(Stepper(), language="en")
+    tab = window.read_tab
+    show_in_read_tab(tab)
+    qtbot.wait(50)
+    without = tab.minimumSizeHint().height()
+    for code in i18n.ORDER:
+        choose(window, code)
+        show_in_read_tab(tab, caution=True)
+        at_its_minimum_size(qtbot, window)
+        assert tab.caution.height() >= tab.caution.heightForWidth(tab.caution.width()), code
+        assert tab.minimumSizeHint().height() > without
+    show_in_read_tab(tab)
+    choose(window, "en")
+    qtbot.wait(50)
+    assert tab.minimumSizeHint().height() == without
 
 
 @quiet
@@ -262,6 +344,7 @@ def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_
             tab.refresh()
             qtbot.wait(50)
             lines = label.shown_text().split("\n")
+            assert label.isVisible(), code
             assert label.height() <= most, (code, label.height(), most)
             assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
             width = label.contentsRect().width()
@@ -311,6 +394,7 @@ UNPRINTABLE = "".join(chr(0x4E00 + i) for i in range(500))
 
 def assert_three_lines(label, code):
     """``label`` shows exactly three lines, elided, with its whole text in the tooltip."""
+    assert label.isVisible(), code
     lines = label.shown_text().split("\n")
     assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
     margins = label.contentsMargins()
