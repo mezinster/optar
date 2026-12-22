@@ -76,9 +76,10 @@ def choose_language(
     environ: Mapping[str, str], *encodings: str | None, system: str | None = None
 ) -> str:
     """The language code for the given environment: OPTAR_LANG, LC_ALL, LC_MESSAGES,
-    LANG, then the system's, else English. A language whose terminal words one of
-    the output ``encodings`` cannot hold gives English (None limits nothing), as
-    does one whose catalogue cannot be read."""
+    LANG, then the system's, else English. A ``C`` or ``POSIX`` value, reached
+    first, ends the search with English; a language whose catalogue cannot be
+    read is skipped. A language whose terminal words one of the output
+    ``encodings`` cannot hold gives English (None limits nothing)."""
     names = [environ.get(key) for key in ("OPTAR_LANG", "LC_ALL", "LC_MESSAGES", "LANG")]
     code = i18n.pick_language([*names, system]) or "en"
     try:
@@ -92,9 +93,9 @@ def choose_language(
         )
     except LookupError:  # an encoding Python does not know
         return "en"
-    except ValueError:  # English's is malformed (others then count as absent)
+    except ValueError:  # English is chosen and its catalogue is malformed
         return "en"
-    except OSError:  # English's is unreadable (PermissionError, say)
+    except OSError:  # English is chosen and its catalogue is unreadable
         return "en"
     return code if fits else "en"
 

@@ -277,7 +277,9 @@ def languages() -> dict[str, str]:
 
 
 def pick_language(names: Iterable[str | None]) -> str | None:
-    """The first of ``names`` (such as ``ru_RU``) that names a language present."""
+    """The first of ``names`` (such as ``ru_RU``) that names a supported language,
+    or None. ``C`` or ``POSIX``, reached first, gives English; another language
+    whose catalogue cannot be read is skipped."""
     from optar import i18n
 
     return i18n.pick_language(names)

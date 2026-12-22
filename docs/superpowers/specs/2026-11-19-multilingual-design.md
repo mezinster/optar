@@ -110,7 +110,9 @@ corrects "a folder per language" from the conversation.*
 - `number(value)`: an integer with the language's thousands separator, which
   each catalogue names in a `[format]` table.
 - `pick_language(candidates)`: the first supported language among locale names
-  such as `ru_RU.UTF-8` or `pl-PL`.
+  such as `ru_RU.UTF-8` or `pl-PL`, or None. A `C` or `POSIX` name reached first
+  gives English; a language other than English whose catalogue cannot be read
+  is skipped. The window and the command line both use it.
 - Catalogues are read once, lazily, with `importlib.resources` and `tomllib`.
 - `i18n.py` never prints and never reads the environment. Of the library, only
   `cli.py` imports it.

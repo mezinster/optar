@@ -42,7 +42,8 @@ def save(code: str | None) -> None:
 
 
 def system() -> str | None:
-    """The system's interface language if a catalogue exists for it."""
+    """The system's first interface language whose catalogue can be read, or None;
+    English for the ``C`` or ``POSIX`` locale."""
     return text.pick_language(QLocale.system().uiLanguages())
 
 
