@@ -7,6 +7,7 @@ from optar import cli
 from optar.tag import make_tag
 from optar_gui import text
 from optar_gui.document import (
+    NOT_DECODABLE,
     SIZE_MISMATCH,
     DocState,
     Document,
@@ -267,6 +268,7 @@ def test_detail_text_of_pages_without_an_outcome():
             "page size does not match this document",
             "This scan is of a different paper size than the document",
         ),
+        (NOT_DECODABLE, "Could not be decoded in any orientation"),
         ("cannot open file", "cannot open file"),
     ],
 )
@@ -602,6 +604,11 @@ def test_repair_line_without_protection():
     assert "of 0" not in line and "without protection" in line
     failed = unwrapped(budget=0, worst_used=1, failed=3, data=None, verified=False)
     assert "without protection" in plain(text.repair_line(failed))
+
+
+def test_repair_line_without_protection_says_it_in_one_sentence():
+    u = unwrapped(budget=0, worst_used=0, repaired_bytes=0)
+    assert text.repair_line(u) == "printed without protection, so nothing could be repaired"
 
 
 def test_rescan_advice_names_the_most_damaged_pages():
