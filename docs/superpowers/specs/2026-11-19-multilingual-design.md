@@ -108,7 +108,8 @@ corrects "a folder per language" from the conversation.*
   - `ru`, `uk`, `be`, `pl`: `one`, `few`, `many` (integers only).
   - `tr`, `ka`: `other` only (the noun does not change after a number).
 - `number(value)`: an integer with the language's thousands separator, which
-  each catalogue names in a `[format]` table.
+  each catalogue names in a `[format]` table, from four digits (`en ka tr it`)
+  or five (`ru uk be pl es`), as each language's typography does.
 - `pick_language(candidates)`: the first supported language among locale names
   such as `ru_RU.UTF-8` or `pl-PL`, or None. A `C` or `POSIX` name reached first
   gives English; a language other than English whose catalogue cannot be read

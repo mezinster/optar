@@ -104,7 +104,27 @@ def test_decimals_use_the_languages_separators(catalogues):
 def test_decimals_fall_back_to_the_english_separator(catalogues):
     catalogues.add("ru", {"language": {"name": "Русский"}, "format": {"group": "\u00a0"}})
     i18n.set_language("ru")
-    assert i18n.decimal(1234.5, 1) == "1\u00a0234.5"
+    assert i18n.decimal(12345.5, 1) == "12\u00a0345.5"
+
+
+@pytest.mark.parametrize("code, value, want", [
+    ("en", 1234, "1,234"), ("ru", 1234, "1234"), ("ru", 12345, "12\u00a0345"),
+    ("ru", -1234, "-1234"), ("pl", 1234, "1234"), ("pl", 12345, "12\u00a0345"),
+    ("es", 1234, "1234"), ("es", 12345, "12.345"), ("it", 1234, "1.234"),
+    ("ka", 1234, "1\u00a0234"), ("tr", 1234, "1.234"), ("uk", 999, "999"),
+])  # fmt: skip
+def test_number_groups_as_the_language_does(code, value, want):
+    assert i18n.set_language(code) == code
+    assert i18n.number(value) == want
+
+
+@pytest.mark.parametrize("code, value, places, want", [
+    ("ru", 1234.5, 1, "1234,5"), ("ru", 12345.5, 1, "12\u00a0345,5"),
+    ("en", 1234.5, 1, "1,234.5"), ("es", 1234.25, 2, "1234,25"),
+])  # fmt: skip
+def test_decimal_groups_as_the_language_does(code, value, places, want):
+    assert i18n.set_language(code) == code
+    assert i18n.decimal(value, places) == want
 
 
 def test_values_with_braces_are_literal(catalogues):
@@ -127,7 +147,7 @@ def test_present_key_wins_and_plurals_use_the_language(catalogues):
     i18n.set_language("ru")
     assert [i18n.n("count.page", c) for c in (1, 2, 5)] == [
         "1 страница", "2 страницы", "5 страниц"]
-    assert i18n.n("count.page", 1234) == "1 234 страницы"
+    assert i18n.n("count.page", 1234) == "1234 страницы"
     assert i18n.language() == "ru"
 
 

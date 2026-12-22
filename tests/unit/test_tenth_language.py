@@ -39,6 +39,13 @@ def test_every_language_has_its_plural_categories():
         assert used == set(i18n.categories(code)), (code, used)
 
 
+def test_every_language_has_a_grouping_rule():
+    assert set(i18n._MIN_GROUPING) == set(i18n.ORDER), (
+        "i18n._MIN_GROUPING and i18n.ORDER differ: "
+        f"{sorted(set(i18n._MIN_GROUPING) ^ set(i18n.ORDER))}"
+    )
+
+
 def test_the_packaged_build_check_knows_every_language():
     smoke = _smoke()
     assert smoke.ORDER == i18n.ORDER, "packaging/smoke.py ORDER is not i18n.ORDER"

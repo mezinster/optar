@@ -25,6 +25,19 @@ _CATEGORIES = {
     "tr": ("other",),
     "ka": ("other",),
 }
+# The fewest digits before the last three at which the language groups them: 1
+# groups from four digits ("1,234"), 2 from five ("1234", but "12.345").
+_MIN_GROUPING = {
+    "en": 1,
+    "ru": 2,
+    "uk": 2,
+    "be": 2,
+    "pl": 2,
+    "ka": 1,
+    "tr": 1,
+    "it": 1,
+    "es": 2,
+}
 _ALL_CATEGORIES = frozenset(("zero", "one", "two", "few", "many", "other"))
 _SEPARATORS = "_-.@"
 
@@ -164,15 +177,24 @@ def _format_entry(name: str, default: str) -> str:
     return default
 
 
+def _grouped(text: str) -> str:
+    """``text``, a number formatted with ``,`` and ``.``, grouped or not as the
+    current language does it, in its separators."""
+    integer = text.lstrip("-").partition(".")[0]
+    if len(integer.replace(",", "")) < 3 + _MIN_GROUPING.get(_current, 1):
+        text = text.replace(",", "")
+    marks = {ord(","): _format_entry("group", ","), ord("."): _format_entry("decimal", ".")}
+    return text.translate(marks)
+
+
 def number(value: int) -> str:
-    return f"{value:,}".replace(",", _format_entry("group", ","))
+    return _grouped(f"{value:,}")
 
 
 def decimal(value: float, places: int) -> str:
     """``value`` with ``places`` decimals, in the language's decimal separator
     (and its thousands separator, as ``number``)."""
-    marks = {ord(","): _format_entry("group", ","), ord("."): _format_entry("decimal", ".")}
-    return f"{value:,.{places}f}".translate(marks)
+    return _grouped(f"{value:,.{places}f}")
 
 
 def error_text(e: BaseException) -> str:
