@@ -17,7 +17,7 @@ import os
 from collections.abc import Callable
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from optar.format import PARITY
 from optar_gui import text
+from optar_gui.elided import ElidedLabel
 from optar_gui.jobs import JobRunner
 from optar_gui.work import (
     FileFacts,
@@ -139,12 +140,12 @@ class WriteTab(QWidget):
         self.name_edit.textChanged.connect(self.refresh)
         self.prints_as = _plain_label("printsAsLabel")
         self.prints_as.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.warning = _plain_label("warningLabel")
+        self.warning = ElidedLabel(objectName="warningLabel")  # lists characters of the name
         self.warning.hide()
         self.info = _plain_label("infoLabel")
         self.create_button = QPushButton(objectName="createButton")
         self.create_button.clicked.connect(self._on_create)
-        self.status = _plain_label("statusLabel")
+        self.status = ElidedLabel(objectName="statusLabel")  # may hold a file name or an error
         self.reminder = _plain_label("reminderLabel")
 
         file_row = QHBoxLayout()
@@ -181,6 +182,12 @@ class WriteTab(QWidget):
 
         self.setAcceptDrops(True)
         self.retranslate()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """The layout's minimum width, and its height with rows and lines wrapped at that
+        width: the layout itself counts them unwrapped, and squeezes the buttons."""
+        width = self.layout().minimumSize().width()
+        return QSize(width, self.layout().heightForWidth(width))
 
     def retranslate(self) -> None:
         """Sets all of the tab's wording in the current language: buttons, choices

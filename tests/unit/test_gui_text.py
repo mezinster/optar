@@ -1,12 +1,16 @@
 # (c) GPL 2007 Karel 'Clock' Kulhavy, Twibright Labs; Python port 2026
 """The wording the window shows, kept in one module with no Qt."""
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from optar import cli
 from optar.tag import make_tag
 from optar_gui import text
 from optar_gui.document import (
+    NOT_DECODABLE,
     SIZE_MISMATCH,
     DocState,
     Document,
@@ -267,6 +271,7 @@ def test_detail_text_of_pages_without_an_outcome():
             "page size does not match this document",
             "This scan is of a different paper size than the document",
         ),
+        (NOT_DECODABLE, "Could not be decoded in any orientation"),
         ("cannot open file", "cannot open file"),
     ],
 )
@@ -602,6 +607,11 @@ def test_repair_line_without_protection():
     assert "of 0" not in line and "without protection" in line
     failed = unwrapped(budget=0, worst_used=1, failed=3, data=None, verified=False)
     assert "without protection" in plain(text.repair_line(failed))
+
+
+def test_repair_line_without_protection_says_it_in_one_sentence():
+    u = unwrapped(budget=0, worst_used=0, repaired_bytes=0)
+    assert text.repair_line(u) == "printed without protection, so nothing could be repaired"
 
 
 def test_rescan_advice_names_the_most_damaged_pages():
@@ -1232,3 +1242,21 @@ def test_the_version_help_escapes_a_bare_percent_for_argparse(catalogues):
     finally:
         i18n.set_language("en")
     assert text.cli_version_help() == "print the version and exit"
+
+
+def test_only_text_imports_i18n_in_the_window():
+    """``text.py`` is the window's one door to the catalogues."""
+    found = []
+    for path in sorted(Path(text.__file__).parent.rglob("*.py")):
+        if path.name == "text.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            if any(f"{name}.".startswith("optar.i18n.") for name in names):
+                found.append(path.name)
+    assert found == []

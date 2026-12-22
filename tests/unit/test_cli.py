@@ -1027,7 +1027,11 @@ def test_english_help_is_unchanged(command, capsys, monkeypatch):
     [
         ({"OPTAR_LANG": "ru"}, "utf-8", "ru"),
         ({"OPTAR_LANG": "xx", "LANG": "pl_PL.UTF-8"}, "utf-8", "pl"),
-        ({"LC_ALL": "C", "LANG": "it_IT"}, "utf-8", "it"),  # C is skipped, not final
+        ({"LC_ALL": "C", "LANG": "it_IT"}, "utf-8", "en"),  # C ends the search
+        ({"LANG": "C.UTF-8"}, "utf-8", "en"),
+        ({"LC_ALL": "POSIX", "LANG": "ru_RU"}, "utf-8", "en"),
+        ({"OPTAR_LANG": "ru", "LC_ALL": "C"}, "utf-8", "ru"),  # OPTAR_LANG still first
+        ({"LC_ALL": "de_DE", "LANG": "pl_PL"}, "utf-8", "pl"),  # unsupported still skipped
         ({"LANG": "ka_GE.UTF-8"}, "cp1252", "en"),
         ({"LANG": "ka_GE.UTF-8"}, None, "ka"),
         ({"LANG": "ka_GE.UTF-8"}, "no-such-codec", "en"),
@@ -1229,6 +1233,24 @@ def test_choose_language_uses_the_system_language_last(catalogues):
     catalogues.add("it", {"language": {"name": "it"}})
     assert choose_language({}, "utf-8", system="tr_TR") == "tr"
     assert choose_language({"LANG": "it"}, "utf-8", system="tr_TR") == "it"
+    assert choose_language({"LANG": "C"}, "utf-8", system="ru_RU") == "en"
+
+
+def test_choosing_a_language_reads_only_that_catalogue(monkeypatch):
+    from optar import i18n
+    from optar.cli import choose_language
+
+    real = i18n._read
+    read = []
+
+    def counted(code):
+        read.append(code)
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", counted)
+    assert choose_language({"LANG": "ru_RU"}, "utf-8") == "ru"
+    assert read == ["ru"]
 
 
 def test_messages_follow_the_language(tmp_path, infile, capsys, monkeypatch, catalogues):

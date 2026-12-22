@@ -518,7 +518,7 @@ page_count = "The label's page count is not possible"
 size_mismatch = "This scan is of a different paper size than the document"
 format_mismatch = "This scan was decoded for a different paper size than the document"
 # A scan assigned to a page by hand that decodes badly whichever way up it is read.
-not_decodable = "could not be decoded in any orientation"
+not_decodable = "Could not be decoded in any orientation"
 
 # The detail panel of a page.
 [gui.detail]
@@ -692,7 +692,7 @@ other = "{n} more"
 
 # What repairing a document did.
 [gui.repair]
-unprotected = "Printed without protection, so nothing could be repaired"
+unprotected = "printed without protection, so nothing could be repaired"
 too_much = "the worst spot needed {used} of {budget}: too much to repair"
 
 [gui.repair.bytes]

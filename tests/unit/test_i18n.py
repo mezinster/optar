@@ -1,6 +1,7 @@
 # (c) GPL 2007 Karel 'Clock' Kulhavy, Twibright Labs; Python port 2026
 """The catalogue module: plural rules, lookup, fallback, language choice."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -55,7 +56,7 @@ def test_categories():
 
 @pytest.mark.parametrize("names, want", [
     (["ru_RU.UTF-8"], "ru"), (["pl-PL"], "pl"), (["be@latin"], "be"),
-    (["C", "POSIX", "", None], None), (["zh_CN", "uk_UA"], "uk"), (["KA_ge"], "ka"), ([], None),
+    (["C", "POSIX", "", None], "en"), (["zh_CN", "uk_UA"], "uk"), (["KA_ge"], "ka"), ([], None),
 ])
 def test_pick_language(catalogues, names, want):
     for code in i18n.ORDER:
@@ -67,6 +68,13 @@ def test_pick_language_needs_a_present_catalogue(catalogues):
     catalogues.only("en")
     assert i18n.pick_language(["ru_RU"]) is None
     assert i18n.pick_language(["xx", "en_US"]) == "en"
+
+
+def test_pick_language_stops_at_the_c_locale():
+    assert i18n.pick_language(["C", "ru_RU"]) == "en"
+    assert i18n.pick_language(["c.utf8", "ru"]) == "en"
+    assert i18n.pick_language(["POSIX", "ru"]) == "en"
+    assert i18n.pick_language([None, "", "ru_RU", "C"]) == "ru"
 
 
 def test_english_counts():
@@ -96,7 +104,30 @@ def test_decimals_use_the_languages_separators(catalogues):
 def test_decimals_fall_back_to_the_english_separator(catalogues):
     catalogues.add("ru", {"language": {"name": "Русский"}, "format": {"group": "\u00a0"}})
     i18n.set_language("ru")
-    assert i18n.decimal(1234.5, 1) == "1\u00a0234.5"
+    assert i18n.decimal(12345.5, 1) == "12\u00a0345.5"
+
+
+@pytest.mark.parametrize("code, value, want", [
+    ("en", 1234, "1,234"), ("ru", 1234, "1234"), ("ru", 12345, "12\u00a0345"),
+    ("ru", -1234, "-1234"), ("pl", 1234, "1234"), ("pl", 12345, "12\u00a0345"),
+    ("es", 1234, "1234"), ("es", 12345, "12.345"), ("it", 1234, "1.234"),
+    ("ka", 1234, "1\u00a0234"), ("tr", 1234, "1.234"), ("uk", 999, "999"),
+    ("uk", 1234, "1234"), ("be", 1234, "1234"), ("uk", 12345, "12\u00a0345"),
+    ("be", 12345, "12\u00a0345"),
+])  # fmt: skip
+def test_number_groups_as_the_language_does(code, value, want):
+    assert i18n.set_language(code) == code
+    assert i18n.number(value) == want
+
+
+@pytest.mark.parametrize("code, value, places, want", [
+    ("ru", 1234.5, 1, "1234,5"), ("ru", 12345.5, 1, "12\u00a0345,5"),
+    ("en", 1234.5, 1, "1,234.5"), ("es", 1234.25, 2, "1234,25"),
+    ("ru", 9999.96, 1, "10\u00a0000,0"),  # the digits are counted after rounding
+])  # fmt: skip
+def test_decimal_groups_as_the_language_does(code, value, places, want):
+    assert i18n.set_language(code) == code
+    assert i18n.decimal(value, places) == want
 
 
 def test_values_with_braces_are_literal(catalogues):
@@ -119,7 +150,7 @@ def test_present_key_wins_and_plurals_use_the_language(catalogues):
     i18n.set_language("ru")
     assert [i18n.n("count.page", c) for c in (1, 2, 5)] == [
         "1 страница", "2 страницы", "5 страниц"]
-    assert i18n.n("count.page", 1234) == "1 234 страницы"
+    assert i18n.n("count.page", 1234) == "1234 страницы"
     assert i18n.language() == "ru"
 
 
@@ -184,15 +215,14 @@ def test_encodable_looks_only_at_the_tables_named(catalogues):
     assert i18n.encodable("ru", "cp1252", ("gui.c",))  # a table, not a prefix of a name
 
 
-def test_choosing_a_language_reads_no_catalogue(monkeypatch):
-    """Only the files' presence counts: a malformed catalogue stops nothing there."""
+def test_picking_a_language_reads_only_the_candidates(monkeypatch):
     read = []
     monkeypatch.setattr(i18n, "_cache", {})
-    monkeypatch.setattr(i18n, "_read", lambda code: read.append(code))
-    assert i18n.pick_language(["ru_RU.UTF-8"]) == "ru"
+    monkeypatch.setattr(i18n, "_read", lambda code: read.append(code) or {})
+    assert i18n.pick_language(["ru_RU.UTF-8", "uk"]) == "ru"
     assert i18n.pick_language(["xx", "de_DE", "pl"]) == "pl"
-    assert i18n.pick_language(["de_DE", None, ""]) is None
-    assert read == []
+    assert i18n.pick_language(["de_DE", None, "", "C", "it"]) == "en"
+    assert read == ["ru", "pl"]
 
 
 def test_a_language_without_a_file_is_not_picked(catalogues):
@@ -284,3 +314,53 @@ def test_the_accepted_formats_read_as_the_native_readers_asked(tmp_path):
                          ("tr", "BMP, PGM/PPM ya da JPEG")):
         i18n.set_language(code)
         assert joined in i18n.error_text(e)
+
+
+def _break_catalogue(monkeypatch, broken, error):
+    """Reading the catalogue of ``broken`` raises ``error``."""
+    real = i18n._read
+
+    def read(code):
+        if code == broken:
+            raise error
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", read)
+
+
+@pytest.mark.parametrize("error", [
+    tomllib.TOMLDecodeError("bad", "x = ", 4),
+    UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+], ids=["toml", "utf-8"])  # fmt: skip
+def test_a_malformed_catalogue_counts_as_absent(monkeypatch, error):
+    _break_catalogue(monkeypatch, "ru", error)
+    assert "ru" not in i18n.languages() and "en" in i18n.languages()
+    assert i18n.set_language("ru") == "en"
+    assert i18n.catalogue("ru") == {}
+
+
+def test_an_unreadable_catalogue_counts_as_absent(monkeypatch):
+    _break_catalogue(monkeypatch, "ru", PermissionError(13, "Permission denied", "ru.toml"))
+    assert "ru" not in i18n.languages() and "en" in i18n.languages()
+    assert i18n.set_language("ru") == "en"
+    assert i18n.catalogue("ru") == {}
+
+
+@pytest.mark.parametrize("error", [
+    tomllib.TOMLDecodeError("bad", "x = ", 4),
+    PermissionError(13, "Permission denied", "ru.toml"),
+], ids=["toml", "permission"])  # fmt: skip
+def test_an_unreadable_catalogue_is_not_picked(monkeypatch, error):
+    _break_catalogue(monkeypatch, "ru", error)
+    assert i18n.pick_language(["ru", "pl"]) == "pl"
+    assert i18n.pick_language(["ru_RU", "C"]) == "en"
+    assert i18n.pick_language(["ru"]) is None
+
+
+def test_a_malformed_english_catalogue_still_raises(monkeypatch):
+    # Undone here: the fixtures that put English back after a test read it.
+    with monkeypatch.context() as patch:
+        _break_catalogue(patch, "en", tomllib.TOMLDecodeError("bad", "x = ", 4))
+        with pytest.raises(tomllib.TOMLDecodeError):
+            i18n.languages()

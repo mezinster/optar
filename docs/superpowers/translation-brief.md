@@ -90,6 +90,9 @@ Start from a copy of `src/optar/locale/en.toml` saved as
   `Русский`, `Polski`, `ქართული`, `Türkçe`.
 - `[format].group` is the thousands separator. For `ru`, `uk`, `be`, `pl`,
   `ka` it is a no-break space (U+00A0). For `it`, `es`, `tr` it is `.`.
+- Numbers are grouped from four digits in `en ka tr it` and from five digits in
+  `ru uk be pl es`, by `i18n._MIN_GROUPING`; quoted program output in a translated
+  page must match (for example `6912`, not `6 912`, in Russian).
 - Never translate option names (`--protect`), command names, metavariables,
   file names, file extensions (`.pdf`, `.png`) or the word `optar`. They are
   typed by the user and stay English, also inside your sentences.

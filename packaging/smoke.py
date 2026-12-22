@@ -112,8 +112,10 @@ def fits(strings, encoding):
 
 
 def help_in(exe, code):
-    """The text of ``--help`` with OPTAR_LANG=code, as a string."""
-    env = {**os.environ, "OPTAR_LANG": code}
+    """The text of ``--help`` with OPTAR_LANG=code, as a string. PYTHONIOENCODING
+    makes a source run write UTF-8 whatever the parent's pipe is; a frozen
+    executable may ignore it (see check_catalogues)."""
+    env = {**os.environ, "OPTAR_LANG": code, "PYTHONIOENCODING": "utf-8"}
     result = run_ok(exe, "--help", env=env)
     return result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace")
 
@@ -131,6 +133,11 @@ def check_catalogues(exe):
     the English help proves the catalogues are in the build. The check fails when
     none differs although one fits every plausible encoding. Georgian is an
     informative line: shown in Georgian, or not (an encoding that cannot hold it).
+    A frozen executable may ignore Python's environment variables (observed with a
+    PyInstaller 6 one-file build on Linux with Python 3.12, ignore_environment=1; not
+    verified on Windows or on Python 3.15). Then, on a pipe that can hold no translated
+    language, a GOOD build fails this check, or, when no language fits every plausible
+    encoding, only gets the note.
     """
     terminal_strings("en")  # every source catalogue must be readable
     english = help_in(exe, "en")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QLocale, QSettings
 
-from optar import i18n
+from optar_gui import text
 
 __all__ = ["at_start", "save", "saved", "system"]
 
@@ -26,7 +26,7 @@ def _settings() -> QSettings:
 def saved() -> str | None:
     """The saved language code if it names a language present, else None."""
     value = _settings().value(KEY)
-    if isinstance(value, str) and value in i18n.languages():
+    if isinstance(value, str) and value in text.languages():
         return value
     return None
 
@@ -42,8 +42,9 @@ def save(code: str | None) -> None:
 
 
 def system() -> str | None:
-    """The system's interface language if a catalogue exists for it."""
-    return i18n.pick_language(QLocale.system().uiLanguages())
+    """The system's first interface language whose catalogue can be read, or None;
+    English for the ``C`` or ``POSIX`` locale."""
+    return text.pick_language(QLocale.system().uiLanguages())
 
 
 def at_start() -> str:

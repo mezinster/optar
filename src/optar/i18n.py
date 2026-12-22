@@ -25,6 +25,19 @@ _CATEGORIES = {
     "tr": ("other",),
     "ka": ("other",),
 }
+# The fewest digits before the last three at which the language groups them: 1
+# groups from four digits ("1,234"), 2 from five ("1234", but "12.345").
+_MIN_GROUPING = {
+    "en": 1,
+    "ru": 2,
+    "uk": 2,
+    "be": 2,
+    "pl": 2,
+    "ka": 1,
+    "tr": 1,
+    "it": 1,
+    "es": 2,
+}
 _ALL_CATEGORIES = frozenset(("zero", "one", "two", "few", "many", "other"))
 _SEPARATORS = "_-.@"
 
@@ -67,8 +80,15 @@ def _flatten(data: dict, prefix: str = "") -> dict:
 
 
 def _load(code: str) -> dict | None:
+    """The flat catalogue of a language, or None when it is absent: without a file
+    or, for another language than English, one that cannot be read."""
     if code not in _cache:
-        data = _read(code) if code in ORDER else None
+        try:
+            data = _read(code) if code in ORDER else None
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError):
+            if code == "en":
+                raise
+            data = None
         _cache[code] = None if data is None else _flatten(data)
     return _cache[code]
 
@@ -80,7 +100,7 @@ def catalogue(code: str) -> dict[str, str | dict[str, str]]:
 
 
 def languages() -> dict[str, str]:
-    """Language code to its own name, for each catalogue present, in ORDER."""
+    """Language code to its own name, for each catalogue that can be read, in ORDER."""
     found = {}
     for code in ORDER:
         flat = _load(code)
@@ -157,15 +177,24 @@ def _format_entry(name: str, default: str) -> str:
     return default
 
 
+def _grouped(text: str) -> str:
+    """``text``, a number formatted with ``,`` and ``.``, grouped or not as the
+    current language does it, in its separators."""
+    integer = text.lstrip("-").partition(".")[0]
+    if len(integer.replace(",", "")) < 3 + _MIN_GROUPING.get(_current, 1):
+        text = text.replace(",", "")
+    marks = {ord(","): _format_entry("group", ","), ord("."): _format_entry("decimal", ".")}
+    return text.translate(marks)
+
+
 def number(value: int) -> str:
-    return f"{value:,}".replace(",", _format_entry("group", ","))
+    return _grouped(f"{value:,}")
 
 
 def decimal(value: float, places: int) -> str:
     """``value`` with ``places`` decimals, in the language's decimal separator
     (and its thousands separator, as ``number``)."""
-    marks = {ord(","): _format_entry("group", ","), ord("."): _format_entry("decimal", ".")}
-    return f"{value:,.{places}f}".translate(marks)
+    return _grouped(f"{value:,.{places}f}")
 
 
 def error_text(e: BaseException) -> str:
@@ -220,10 +249,12 @@ def listing(key: str, count: int, /, **values: object) -> str:
 
 
 def pick_language(candidates: Iterable[str | None]) -> str | None:
-    """The first candidate (such as ``ru_RU.UTF-8``) that names a language present.
+    """The first candidate (such as ``ru_RU.UTF-8``) that names a supported language.
+    The ``C`` or ``POSIX`` locale, reached first, gives English: scripts and bug
+    reports rely on its output being untranslated.
 
-    Only the catalogue files' presence is looked at: no catalogue is read, so a
-    malformed one stops nothing here."""
+    A language whose catalogue is absent or cannot be read is skipped. Only the
+    candidates' catalogues are read; English, the fallback, is only looked for."""
     for name in candidates:
         if not name:
             continue
@@ -232,7 +263,9 @@ def pick_language(candidates: Iterable[str | None]) -> str | None:
             if ch in _SEPARATORS:
                 code = code[:i]
                 break
-        if code in ORDER and _exists(code):
+        if code in ("c", "posix"):
+            return "en"
+        if _exists(code) if code == "en" else _load(code) is not None:
             return code
     return None
 

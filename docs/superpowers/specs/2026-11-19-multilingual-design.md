@@ -108,9 +108,12 @@ corrects "a folder per language" from the conversation.*
   - `ru`, `uk`, `be`, `pl`: `one`, `few`, `many` (integers only).
   - `tr`, `ka`: `other` only (the noun does not change after a number).
 - `number(value)`: an integer with the language's thousands separator, which
-  each catalogue names in a `[format]` table.
+  each catalogue names in a `[format]` table, from four digits (`en ka tr it`)
+  or five (`ru uk be pl es`), as each language's typography does.
 - `pick_language(candidates)`: the first supported language among locale names
-  such as `ru_RU.UTF-8` or `pl-PL`.
+  such as `ru_RU.UTF-8` or `pl-PL`, or None. A `C` or `POSIX` name reached first
+  gives English; a language other than English whose catalogue cannot be read
+  is skipped. The window and the command line both use it.
 - Catalogues are read once, lazily, with `importlib.resources` and `tomllib`.
 - `i18n.py` never prints and never reads the environment. Of the library, only
   `cli.py` imports it.
@@ -194,10 +197,11 @@ reasons `text._REASONS` holds today (the reviewer counted about 61 raise and
   `MISSING_QT` message in `__main__.py`) are translated and, because Qt may be
   absent at that moment, use the command line's rule below. *My call.*
 - **Command line.** Order: the `OPTAR_LANG` environment variable; else
-  `LC_ALL`, `LC_MESSAGES`, `LANG`; else, on Windows, the user's interface
-  language; else English. If the stream being written cannot encode the
-  chosen language (an old Windows console and Georgian), English is used
-  instead of printing question marks. No new option is added.
+  `LC_ALL`, `LC_MESSAGES`, `LANG` (the `C` or `POSIX` locale ends the search
+  with English); else, on Windows, the user's interface language; else
+  English. If the stream being written cannot encode the chosen language (an
+  old Windows console and Georgian), English is used instead of printing
+  question marks. No new option is added.
 
 ### Documentation site
 

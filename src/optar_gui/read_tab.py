@@ -63,7 +63,6 @@ own reading.
 from __future__ import annotations
 
 import dataclasses
-import html
 import os
 import threading
 import time
@@ -72,6 +71,7 @@ from functools import partial
 
 from PySide6.QtCore import (
     QAbstractListModel,
+    QEvent,
     QModelIndex,
     QObject,
     QRect,
@@ -81,7 +81,6 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette
-from PySide6.QtGui import Qt as GuiQt  # Qt.mightBeRichText lives in this one
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -118,6 +117,7 @@ from optar_gui.document import (
     expand_paths,
     paper_for_size,
 )
+from optar_gui.elided import ElidedLabel, plain_tooltip
 from optar_gui.flow import FlowLayout
 from optar_gui.jobs import JobRunner
 from optar_gui.preview import ScanPreview
@@ -715,15 +715,6 @@ LIST_SHARE = 38
 _PARTS_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
-def _plain_tooltip(label: str) -> str:
-    """The row's full text as a tooltip that Qt shows as plain text: Qt shows a
-    tooltip as rich text when it looks like it (``<b>x</b>.png``), and file names and
-    label text are untrusted, so such a text is escaped and marked as rich text."""
-    if GuiQt.mightBeRichText(label):
-        return f'<qt><p style="white-space:pre-wrap">{html.escape(label, quote=False)}</p></qt>'
-    return label
-
-
 class _RowModel(QAbstractListModel):
     """The rows of the page list: (kind, key, text, bar), updated in place when it can be.
 
@@ -753,7 +744,7 @@ class _RowModel(QAbstractListModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return label
         if role == Qt.ItemDataRole.ToolTipRole:
-            return _plain_tooltip(label)
+            return plain_tooltip(label)
         if role == Qt.ItemDataRole.FontRole and kind in ("title", "section"):
             return self._bold
         if role == FRACTION_ROLE and bar is not None:
@@ -945,6 +936,48 @@ class _RowDelegate(QStyledItemDelegate):
             painter.restore()
 
 
+# The lines of the detail that the window's minimum height has room for: one for each
+# paragraph of the fullest detail a page has (its title, three lines on the slower
+# reader, that it is a spare, that the scan is too coarse).
+DETAIL_LINES = 6
+
+
+class _ScanPane(QWidget):
+    """The right pane: the preview, the selected row's detail, the buttons.
+
+    The detail holds file names, so its length has no limit. It may take what the
+    preview (at its least) and the buttons leave of the pane, and is elided beyond
+    that; the pane's minimum height counts at most ``DETAIL_LINES`` lines of it, so
+    that no text pushes a button out of the pane or makes the window's minimum follow it.
+    """
+
+    def __init__(self, preview: QWidget, detail: ElidedLabel, buttons: FlowLayout) -> None:
+        super().__init__()
+        self._detail = detail
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(preview, 1)
+        layout.addWidget(detail)
+        layout.addLayout(buttons)
+
+    def _without_detail(self, width: int) -> int:
+        """The least height at ``width`` of all but the detail's text."""
+        return self.layout().minimumHeightForWidth(width) - self._detail.heightForWidth(width)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        width = self.layout().minimumSize().width()
+        detail = self._detail.height_in(width, DETAIL_LINES)
+        return QSize(width, self._without_detail(width) + detail)
+
+    def event(self, event: QEvent) -> bool:
+        done = super().event(event)
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            room = self.height() - self._without_detail(self.width())
+            lines = room // self._detail.line_height()
+            self._detail.set_lines(max(DETAIL_LINES, lines))
+        return done
+
+
 class ReadTab(QWidget):
     """The view of the reading tab; all wording comes from ``text``."""
 
@@ -978,9 +1011,7 @@ class ReadTab(QWidget):
 
         self.preview = ScanPreview(self.controller.preview_runner)
         self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.detail = QLabel(objectName="detailLabel")
-        self.detail.setTextFormat(Qt.TextFormat.PlainText)
-        self.detail.setWordWrap(True)
+        self.detail = ElidedLabel(objectName="detailLabel", lines=DETAIL_LINES)
         self.detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.remove_button = QPushButton(objectName="removeButton")
         self.remove_button.clicked.connect(self._on_remove)
@@ -995,12 +1026,9 @@ class ReadTab(QWidget):
         self.start_by_hand_button = QPushButton(objectName="startByHandButton")
         self.start_by_hand_button.clicked.connect(self._on_start_by_hand)
 
-        self.summary = QLabel(objectName="summaryLabel")
-        self.summary.setTextFormat(Qt.TextFormat.PlainText)
         # It wraps and never sets the window's minimum width: a saved file's note,
         # a long translation or a long file name (whole in the tooltip) cannot widen it.
-        self.summary.setWordWrap(True)
-        self.summary.setMinimumWidth(1)
+        self.summary = ElidedLabel(objectName="summaryLabel")
         self.save_button = QPushButton(objectName="saveButton")
         self.save_button.clicked.connect(self._on_save)
 
@@ -1010,11 +1038,6 @@ class ReadTab(QWidget):
         left_layout.addWidget(self.page_list)
         left_layout.addWidget(self.add_button)
         left_layout.addWidget(self.start_by_hand_button)
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.addWidget(self.preview, 1)
-        right_layout.addWidget(self.detail)
         buttons = FlowLayout()  # wraps, so the buttons never fix the pane's minimum width
         for button in (
             self.replace_button,
@@ -1024,7 +1047,7 @@ class ReadTab(QWidget):
             self.remove_button,
         ):
             buttons.addWidget(button)
-        right_layout.addLayout(buttons)
+        right = _ScanPane(self.preview, self.detail, buttons)
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(left)
         splitter.addWidget(right)
@@ -1046,6 +1069,17 @@ class ReadTab(QWidget):
         self.controller.save_failed.connect(self._on_save_failed)
         self.controller.replace_rejected.connect(self._on_replace_rejected)
         self.retranslate()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """The layout's minimum, with the caution as high as it is when wrapped at that
+        width: the layout itself counts it unwrapped, and squeezes the panes."""
+        size = self.layout().minimumSize()
+        if not self.caution.isHidden():
+            margins = self.layout().contentsMargins()
+            inner = size.width() - margins.left() - margins.right()
+            wrapped = self.caution.heightForWidth(inner)
+            size.setHeight(size.height() + wrapped - self.caution.minimumSizeHint().height())
+        return size
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1178,7 +1212,6 @@ class ReadTab(QWidget):
         self.caution.setVisible(caution is not None)
         bar_text = self.controller.summary_text()
         self.summary.setText(bar_text)
-        self.summary.setToolTip(_plain_tooltip(bar_text))
         self.save_button.setEnabled(self.controller.can_save)
         self.start_by_hand_button.setEnabled(doc.can_start_by_hand)
         self._show_selection()

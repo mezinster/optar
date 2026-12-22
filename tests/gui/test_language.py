@@ -2,6 +2,7 @@
 """The window's language: the saved choice, the system's, the menu and the buttons."""
 
 import sys
+import tomllib
 
 import pytest
 from PySide6.QtCore import QLocale, QSettings
@@ -107,6 +108,34 @@ def test_choosing_a_language_saves_it_and_applies_it_at_once(qtbot, catalogues, 
     menu_actions(window)[0].trigger()  # back to the system's language (English here)
     assert language.saved() is None
     assert window.language_menu.title() == "Language"
+
+
+def open_with_malformed_russian(qtbot, monkeypatch):
+    """The window as optar-gui opens it when "ru" is saved and ru.toml cannot be read."""
+    language.save("ru")
+    real = i18n._read
+
+    def read(code):
+        if code == "ru":
+            raise tomllib.TOMLDecodeError("bad", "x = ", 4)
+        return real(code)
+
+    monkeypatch.setattr(i18n, "_cache", {})
+    monkeypatch.setattr(i18n, "_read", read)
+    text.set_language(language.at_start())  # as optar-gui does before the window
+    window = main_window.MainWindow()
+    qtbot.addWidget(window)
+    return window
+
+
+@pytest.mark.parametrize("locale, want", [("en_US", "en"), ("pl_PL", "pl")])
+def test_a_malformed_saved_language_gives_way_to_the_systems(qtbot, monkeypatch, locale, want):
+    names = [name for code, name in i18n.languages().items() if code != "ru"]
+    monkeypatch.setattr(QLocale, "system", staticmethod(lambda: QLocale(locale)))
+    window = open_with_malformed_russian(qtbot, monkeypatch)
+    assert text.language() == want
+    assert [a.text() for a in menu_actions(window)] == [text.SYSTEM_LANGUAGE, *names]
+    assert menu_actions(window)[0].isChecked()
 
 
 def test_message_box_buttons_come_from_the_catalogue(qtbot, catalogues, monkeypatch):
