@@ -7,7 +7,7 @@ import html
 import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QPainter, QPalette, QRegion, QTextLayout, QTextOption
+from PySide6.QtGui import QPainter, QPalette, QRegion, QTextDocument, QTextLayout, QTextOption
 from PySide6.QtGui import Qt as GuiQt  # Qt.mightBeRichText lives in this one
 from PySide6.QtWidgets import QLabel, QWidget
 
@@ -109,7 +109,23 @@ class ElidedLabel(QLabel):
         # With an "x", as a line can hold the label's own font next to another font's glyphs.
         line = "x" + self._words().replace("\u2028", " ")
         alone = self._drawn_height(line)
-        return max(alone, self._drawn_height(f"{line}\n{line}") - alone)
+        pitch = max(alone, self._drawn_height(f"{line}\n{line}") - alone)
+        if self.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse:
+            pitch = max(pitch, self._document_pitch(line))
+        return pitch
+
+    def _document_pitch(self, line: str) -> int:
+        """The room QLabel gives each line of a text it can select in. It lays that
+        text out as a document, where a line takes the leading of every font it holds
+        (a glyph the label's own font lacks comes from another font), the last line
+        too; lines drawn with the label's font metrics take only that font's."""
+        document = QTextDocument()
+        document.setDocumentMargin(0)
+        document.setDefaultFont(self.font())
+        document.setPlainText(f"{line}\n{line}")
+        both = document.size().height()
+        document.setPlainText(line)
+        return math.ceil(max(both - document.size().height(), both / 2))
 
     def _drawn_height(self, lines: str) -> int:
         """The height of ``lines`` as ``paintEvent`` draws them itself (measured from the
