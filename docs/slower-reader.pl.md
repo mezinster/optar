@@ -52,7 +52,7 @@ rozdzielczości. Skorygowane kropki są zaznaczone na podglądzie.*
   kilka procent kropek, więc w widoku całej strony widać zabarwienie tak
   gęste, jak gęste są korekty. Powiększenie pokazuje pojedyncze kropki.
 - Po weryfikacji dokumentu wiersz dodaje, ile bajtów strony naprawiła ochrona
-  dokumentu („· 6 912 bajtów naprawionych przez ochronę dokumentu”).
+  dokumentu („· 6912 bajtów naprawionych przez ochronę dokumentu”).
   Wybranie strony pokazuje obie liczby.
 
 Taka strona nigdy nie jest oznaczana jako „W porządku” i w pasku u dołu jest

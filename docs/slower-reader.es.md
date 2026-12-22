@@ -55,7 +55,7 @@ baja. Los puntos corregidos están marcados en la vista previa.*
   muestra un tono tan denso como las correcciones. Al ampliar se ven los puntos
   sueltos.
 - Una vez verificado el documento, la fila añade cuántos bytes de la página
-  reparó la protección del documento («· 6.912 bytes reparados por la
+  reparó la protección del documento («· 6912 bytes reparados por la
   protección del documento»). Al seleccionar la página se muestran ambas
   cifras.
 
