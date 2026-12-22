@@ -112,6 +112,8 @@ def test_decimals_fall_back_to_the_english_separator(catalogues):
     ("ru", -1234, "-1234"), ("pl", 1234, "1234"), ("pl", 12345, "12\u00a0345"),
     ("es", 1234, "1234"), ("es", 12345, "12.345"), ("it", 1234, "1.234"),
     ("ka", 1234, "1\u00a0234"), ("tr", 1234, "1.234"), ("uk", 999, "999"),
+    ("uk", 1234, "1234"), ("be", 1234, "1234"), ("uk", 12345, "12\u00a0345"),
+    ("be", 12345, "12\u00a0345"),
 ])  # fmt: skip
 def test_number_groups_as_the_language_does(code, value, want):
     assert i18n.set_language(code) == code
@@ -121,6 +123,7 @@ def test_number_groups_as_the_language_does(code, value, want):
 @pytest.mark.parametrize("code, value, places, want", [
     ("ru", 1234.5, 1, "1234,5"), ("ru", 12345.5, 1, "12\u00a0345,5"),
     ("en", 1234.5, 1, "1,234.5"), ("es", 1234.25, 2, "1234,25"),
+    ("ru", 9999.96, 1, "10\u00a0000,0"),  # the digits are counted after rounding
 ])  # fmt: skip
 def test_decimal_groups_as_the_language_does(code, value, places, want):
     assert i18n.set_language(code) == code
