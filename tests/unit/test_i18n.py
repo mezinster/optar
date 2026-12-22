@@ -56,7 +56,7 @@ def test_categories():
 
 @pytest.mark.parametrize("names, want", [
     (["ru_RU.UTF-8"], "ru"), (["pl-PL"], "pl"), (["be@latin"], "be"),
-    (["C", "POSIX", "", None], None), (["zh_CN", "uk_UA"], "uk"), (["KA_ge"], "ka"), ([], None),
+    (["C", "POSIX", "", None], "en"), (["zh_CN", "uk_UA"], "uk"), (["KA_ge"], "ka"), ([], None),
 ])
 def test_pick_language(catalogues, names, want):
     for code in i18n.ORDER:
@@ -68,6 +68,13 @@ def test_pick_language_needs_a_present_catalogue(catalogues):
     catalogues.only("en")
     assert i18n.pick_language(["ru_RU"]) is None
     assert i18n.pick_language(["xx", "en_US"]) == "en"
+
+
+def test_pick_language_stops_at_the_c_locale():
+    assert i18n.pick_language(["C", "ru_RU"]) == "en"
+    assert i18n.pick_language(["c.utf8", "ru"]) == "en"
+    assert i18n.pick_language(["POSIX", "ru"]) == "en"
+    assert i18n.pick_language([None, "", "ru_RU", "C"]) == "ru"
 
 
 def test_english_counts():

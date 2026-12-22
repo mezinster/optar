@@ -194,10 +194,11 @@ reasons `text._REASONS` holds today (the reviewer counted about 61 raise and
   `MISSING_QT` message in `__main__.py`) are translated and, because Qt may be
   absent at that moment, use the command line's rule below. *My call.*
 - **Command line.** Order: the `OPTAR_LANG` environment variable; else
-  `LC_ALL`, `LC_MESSAGES`, `LANG`; else, on Windows, the user's interface
-  language; else English. If the stream being written cannot encode the
-  chosen language (an old Windows console and Georgian), English is used
-  instead of printing question marks. No new option is added.
+  `LC_ALL`, `LC_MESSAGES`, `LANG` (the `C` or `POSIX` locale ends the search
+  with English); else, on Windows, the user's interface language; else
+  English. If the stream being written cannot encode the chosen language (an
+  old Windows console and Georgian), English is used instead of printing
+  question marks. No new option is added.
 
 ### Documentation site
 
