@@ -9,8 +9,9 @@ name: macOS
 # - Started by hand: with a tag, the same (for a release whose macOS files are
 #   missing); without one, tests and builds the branch it is started on and
 #   keeps the files as workflow artifacts.
-# - Weekly: tests and builds master, so a macOS problem shows up between
-#   releases.
+#
+# There is no weekly run: it rarely got a machine and only ended in red,
+# cancelled runs. Start it by hand to check master between releases.
 on:
   workflow_dispatch:
     inputs:
@@ -19,8 +20,6 @@ on:
         required: false
         default: ''
         type: string
-  schedule:
-    - cron: '17 3 * * 1'
 
 # One run at a time; a new one waits rather than cancelling a run that may
 # have waited hours for its machine.
