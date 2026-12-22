@@ -66,6 +66,12 @@ class ElidedLabel(QLabel):
         self.setWordWrap(True)  # so that layouts ask for the height for a width
 
     def setText(self, words: str) -> None:  # noqa: N802
+        if words != self.text():
+            # A selection and a drag belong to the old text. QLabel forgets its
+            # selection only when it paints, which it does not do for lines drawn here.
+            self._anchor = None
+            if self.hasSelectedText():
+                self.setSelection(0, 0)
         super().setText(words)
         self.setToolTip(plain_tooltip(words))
 
@@ -206,14 +212,9 @@ class ElidedLabel(QLabel):
         for number, (line, start) in enumerate(zip(lines, starts, strict=False)):
             own, hidden = _units(line), 0
             if elided and number == len(lines) - 1:
-                rest = self._words()
-                rest = rest.encode("utf-16-le", "surrogatepass")[2 * start :]
-                rest = rest.decode("utf-16-le", "surrogatepass").replace("\u2028", " ")
-                same = 0
-                while same < min(len(line), len(rest)) and line[same] == rest[same]:
-                    same += 1
-                own = _units(line[:same])
-                hidden = _units(line) - own  # the ellipsis
+                # What elidedText put at the end: "…", or three dots in a font without it.
+                hidden = next((len(end) for end in ("…", "...") if line.endswith(end)), 0)
+                own -= hidden
             spans.append((at, start, own, hidden))
             at += _units(line) + 1
         return layout, corner, spans
@@ -253,7 +254,8 @@ class ElidedLabel(QLabel):
             if b <= a:
                 continue
             line = layout.lineAt(number)
-            left, right = (_x(line.cursorToX(at + end - start)) for end in (a, b))
+            # Sorted, as in a line written from right to left the end lies to the left.
+            left, right = sorted(_x(line.cursorToX(at + end - start)) for end in (a, b))
             part = QRectF(left, line.y(), right - left, line.height()).translated(corner)
             chosen += part.toRect()  # rounded, so the bands of two lines meet and do not overlap
         self._draw_text(painter, self.palette())

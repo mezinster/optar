@@ -204,3 +204,35 @@ def test_showing_a_selection_does_not_move_the_text(qtbot):
             if label.grab().toImage() != plain:
                 moved.append((scale, name))
     assert not moved
+
+
+def test_a_new_text_takes_the_selection_away(qtbot):
+    label = make(qtbot, ELIDED)
+    label.setSelection(0, 6)
+    label.setText(60 * "other words here ")
+    assert label.selectedText() == "" and highlighted_rows(label) == []
+
+
+def test_the_same_text_set_again_keeps_the_selection(qtbot):
+    label = make(qtbot, ELIDED)
+    label.setSelection(0, 6)
+    label.setText(ELIDED)
+    assert label.selectedText() == ELIDED[:6] and highlighted_rows(label)
+
+
+def test_a_new_text_ends_a_drag(qtbot):
+    """The place the drag began at belongs to the old text (and may lie beyond the new)."""
+    label = make(qtbot, ELIDED)
+    mouse(label, QEvent.Type.MouseButtonPress, QPoint(label.width() - 1, label.height() - 2))
+    label.setText(BROKEN)
+    mouse(label, QEvent.Type.MouseMove, point_in(label, 0, 5))
+    mouse(label, QEvent.Type.MouseButtonRelease, point_in(label, 0, 5), Qt.MouseButton.NoButton)
+    assert label.selectedText() == "" and highlighted_rows(label) == []
+
+
+def test_a_text_of_ellipses_is_selected_to_its_end_through_the_ellipsis(qtbot):
+    """The drawn ellipsis is told from one of the text's own that stands before it."""
+    words = 300 * "…"
+    label = make(qtbot, words)
+    drag(label, point_in(label, 0, 3), QPoint(label.width() - 1, point_in(label, 1, 0).y()))
+    assert label.selectedText() == words[3:]
