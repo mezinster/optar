@@ -112,8 +112,10 @@ def fits(strings, encoding):
 
 
 def help_in(exe, code):
-    """The text of ``--help`` with OPTAR_LANG=code, as a string."""
-    env = {**os.environ, "OPTAR_LANG": code}
+    """The text of ``--help`` with OPTAR_LANG=code, as a string. PYTHONIOENCODING
+    makes a source run write UTF-8 whatever the parent's pipe is; the frozen
+    executable ignores Python's environment variables."""
+    env = {**os.environ, "OPTAR_LANG": code, "PYTHONIOENCODING": "utf-8"}
     result = run_ok(exe, "--help", env=env)
     return result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace")
 
@@ -131,6 +133,9 @@ def check_catalogues(exe):
     the English help proves the catalogues are in the build. The check fails when
     none differs although one fits every plausible encoding. Georgian is an
     informative line: shown in Georgian, or not (an encoding that cannot hold it).
+    A frozen executable ignores Python's environment variables, so on a pipe that can
+    hold no translated language this still cannot prove the catalogues: it fails as
+    above, or prints the note when no language fits every plausible encoding.
     """
     terminal_strings("en")  # every source catalogue must be readable
     english = help_in(exe, "en")
