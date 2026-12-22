@@ -17,7 +17,7 @@ import os
 from collections.abc import Callable
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -181,6 +181,12 @@ class WriteTab(QWidget):
 
         self.setAcceptDrops(True)
         self.retranslate()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """The layout's minimum, as high as its rows and lines are when wrapped at that
+        width: the layout itself counts them unwrapped, and squeezes the buttons."""
+        size = self.layout().minimumSize()
+        return size.expandedTo(QSize(0, self.layout().heightForWidth(size.width())))
 
     def retranslate(self) -> None:
         """Sets all of the tab's wording in the current language: buttons, choices

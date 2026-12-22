@@ -15,7 +15,7 @@ import pytest
 from PySide6.QtCore import QModelIndex, QRect, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QTextDocument
 from PySide6.QtGui import Qt as GuiQt
-from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionViewItem
+from PySide6.QtWidgets import QPushButton, QRadioButton, QStyle, QStyleOptionViewItem
 
 from optar import i18n
 from optar_gui import text
@@ -202,6 +202,103 @@ def test_a_saved_file_note_does_not_widen_the_window(qtbot, make_window):
             assert tab.summary.textFormat() == Qt.TextFormat.PlainText
             tooltip = tab.summary.toolTip()
             assert tooltip == _plain_tooltip(tab.summary.text()), (code, name)
+
+
+def at_its_minimum_size(qtbot, window):
+    """Makes the window as small as its layout allows, once that has settled: a changed
+    text reaches the window's own minimum only after a few queued layout passes."""
+    tab = window.tabs.currentWidget()
+
+    def settled():
+        window.resize(window.minimumSizeHint())
+        return tab.height() >= tab.minimumSizeHint().height()
+
+    qtbot.wait(50)
+    qtbot.waitUntil(settled, timeout=TIMEOUT)
+    qtbot.wait(50)
+
+
+# A saved file's path: 80 characters of many words, and one name of 120 characters
+# with nowhere to break it.
+WORDY_PATH = ("/home/u/" + "my old papers " * 6)[:76] + ".tar"
+UNBREAKABLE = "n" * 116 + ".tar"
+
+
+@quiet
+def test_no_read_button_is_cut_at_the_minimum_size(qtbot, make_window):
+    cut = []
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code)
+        tab = window.read_tab
+        at_its_minimum_size(qtbot, window)
+        pane = tab.splitter.widget(1)
+        for path in (WORDY_PATH, UNBREAKABLE):
+            tab.controller.note = text.Words(text.saved_message, path, 250_000)
+            tab.refresh()
+            qtbot.wait(50)
+            buttons = [b for b in pane.findChildren(QPushButton) if b.isVisible()]
+            assert len(buttons) >= 5
+            cut += [
+                (code, path[:8], button.objectName(), button.geometry(), pane.rect())
+                for button in buttons
+                if not pane.rect().contains(button.geometry())
+                or button.height() < button.minimumSizeHint().height()
+            ]
+    assert not cut
+
+
+@quiet
+def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_window):
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code)
+        tab = window.read_tab
+        label = tab.summary
+        at_its_minimum_size(qtbot, window)
+        margins = label.contentsMargins()
+        most = 3 * label.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
+        for name in (30 * "my old papers " + ".tar", 6 * UNBREAKABLE):
+            tab.controller.note = text.Words(text.saved_message, f"/home/u/{name}", 250_000)
+            tab.refresh()
+            qtbot.wait(50)
+            lines = label.shown_text().split("\n")
+            assert label.height() <= most, (code, label.height(), most)
+            assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
+            width = label.contentsRect().width()
+            assert all(label.fontMetrics().horizontalAdvance(x) <= width for x in lines), code
+            assert name in label.text()  # whole for a screen reader, and in the tooltip
+            assert label.toolTip() == label.text()
+        # A short text is shown whole and takes no more room than it needs.
+        tab.controller.note = ""
+        tab.refresh()
+        window.resize(*DEFAULT_SIZE)
+        qtbot.wait(50)
+        assert label.shown_text() == label.text()
+        assert label.height() <= max(label.fontMetrics().lineSpacing(), tab.save_button.height())
+
+
+@quiet
+def test_no_write_button_is_squeezed_at_the_minimum_size(qtbot, make_window, tmp_path):
+    """With nothing chosen, and with a file chosen and its PDF created (more lines)."""
+    source = tmp_path / LONG
+    source.write_bytes(bytes(1000))
+    squeezed = []
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code, tab=1)
+        tab = window.write_tab
+        buttons = [*tab.findChildren(QPushButton), *tab.findChildren(QRadioButton)]
+        assert len(buttons) == 4
+        for chosen in (False, True):
+            if chosen:
+                tab.set_file(str(source))
+                qtbot.waitUntil(lambda tab=tab: tab.prepared, timeout=TIMEOUT)
+                tab._show_status(text.Words(text.created_message, f"/home/u/{LONG}.pdf", 1))
+            at_its_minimum_size(qtbot, window)
+            squeezed += [
+                (code, chosen, button.objectName(), button.height(), button.minimumSizeHint())
+                for button in buttons
+                if button.height() < button.minimumSizeHint().height()
+            ]
+    assert not squeezed
 
 
 @quiet

@@ -80,7 +80,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette, QTextLayout, QTextOption
 from PySide6.QtGui import Qt as GuiQt  # Qt.mightBeRichText lives in this one
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -945,6 +945,78 @@ class _RowDelegate(QStyledItemDelegate):
             painter.restore()
 
 
+class _SummaryLabel(QLabel):
+    """A plain-text label drawn on at most ``LINES`` lines, the last one elided.
+
+    A word too long for a line is broken anywhere. ``text()`` stays the whole text
+    (accessibility reads it); ``shown_text()`` is what is drawn. The lines are worked
+    out for the width in use whenever they are needed, so nothing is kept to go stale.
+    The minimum height is always that of ``LINES`` lines, so the window's minimum
+    size has room for them; a shorter text takes only the height it needs.
+    """
+
+    LINES = 3
+
+    def __init__(self, parent: QWidget | None = None, **properties) -> None:
+        super().__init__(parent, **properties)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)  # so that layouts ask for the height for a width
+
+    def shown_text(self) -> str:
+        """The text as drawn at the present width, its lines separated by newlines."""
+        return "\n".join(self._lines(self.contentsRect().width()))
+
+    def _lines(self, width: int) -> list[str]:
+        whole = self.text().replace("\n", "\u2028")  # a line break to QTextLayout
+        layout = QTextLayout(whole, self.font(), self)
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+        starts = []
+        layout.beginLayout()
+        while len(starts) <= self.LINES and (line := layout.createLine()).isValid():
+            line.setLineWidth(max(width, 1))
+            starts.append(line.textStart())
+        layout.endLayout()
+        # QTextLayout counts in UTF-16 units, as a character outside the BMP is two.
+        units = whole.encode("utf-16-le", "surrogatepass")
+        cuts = [2 * start for start in starts[: self.LINES]] + [len(units)]
+        lines = [
+            units[a:b].decode("utf-16-le", "surrogatepass").rstrip("\u2028 ")
+            for a, b in zip(cuts, cuts[1:], strict=False)
+        ]
+        if len(starts) > self.LINES:
+            rest = lines[-1].replace("\u2028", " ")
+            lines[-1] = self.fontMetrics().elidedText(rest, Qt.TextElideMode.ElideRight, width)
+        return lines
+
+    def _height_of(self, lines: int) -> int:
+        margins = self.contentsMargins()
+        return lines * self.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True  # QLabel says no while it is empty, and would get the full minimum
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        margins = self.contentsMargins()
+        return self._height_of(len(self._lines(width - margins.left() - margins.right())))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(super().minimumSizeHint().width(), self._height_of(self.LINES))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        self.style().drawItemText(
+            painter,
+            self.contentsRect(),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            self.palette(),
+            self.isEnabled(),
+            self.shown_text(),
+            self.foregroundRole(),
+        )
+
+
 class ReadTab(QWidget):
     """The view of the reading tab; all wording comes from ``text``."""
 
@@ -995,11 +1067,9 @@ class ReadTab(QWidget):
         self.start_by_hand_button = QPushButton(objectName="startByHandButton")
         self.start_by_hand_button.clicked.connect(self._on_start_by_hand)
 
-        self.summary = QLabel(objectName="summaryLabel")
-        self.summary.setTextFormat(Qt.TextFormat.PlainText)
         # It wraps and never sets the window's minimum width: a saved file's note,
         # a long translation or a long file name (whole in the tooltip) cannot widen it.
-        self.summary.setWordWrap(True)
+        self.summary = _SummaryLabel(objectName="summaryLabel")
         self.summary.setMinimumWidth(1)
         self.save_button = QPushButton(objectName="saveButton")
         self.save_button.clicked.connect(self._on_save)
