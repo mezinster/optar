@@ -77,9 +77,16 @@ class ElidedLabel(QLabel):
         return self._drawn_height(shown or "x") + margins.top() + margins.bottom()
 
     def line_height(self) -> int:
-        """The height of the text's tallest line, however it is wrapped."""
-        one_line = self._words().replace("\u2028", " ")
-        return max(self._drawn_height("x"), self._drawn_height(one_line))
+        """The room each line of the text needs, however it is wrapped: that of its
+        tallest line, with the font's leading (the gap Qt leaves between two lines).
+
+        One line measured alone has no leading, so the distance between two lines is
+        measured too. The height of one line still counts when the leading is negative:
+        lines painted here then overlap, but a selectable QLabel does not let them."""
+        # With an "x", as a line can hold the label's own font next to another font's glyphs.
+        line = "x" + self._words().replace("\u2028", " ")
+        alone = self._drawn_height(line)
+        return max(alone, self._drawn_height(f"{line}\n{line}") - alone)
 
     def _drawn_height(self, lines: str) -> int:
         """The height of ``lines`` as ``paintEvent`` draws them itself (measured from the

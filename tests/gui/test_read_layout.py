@@ -9,12 +9,15 @@ measured with one font. ``OPTAR_TEST_FONT_SCALE`` (tests/gui/conftest.py) widens
 platform's font first: the rehearsal on Linux of a platform whose font is wider.
 """
 
+import os
+import subprocess
+import sys
 import threading
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QModelIndex, QRect, QSize, Qt
-from PySide6.QtGui import QFont, QFontMetrics, QImage, QTextDocument
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics, QFontMetricsF, QImage, QTextDocument
 from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtWidgets import QLabel, QPushButton, QRadioButton, QStyle, QStyleOptionViewItem
 
@@ -258,11 +261,19 @@ def scaled(font, scale):
     return bigger
 
 
-def line_height(label):
-    """The height Qt gives a line of the text of ``label`` (a character from another
-    font can make it higher than the label's own font does)."""
+def lines_height(label, lines):
+    """The most Qt takes for ``lines`` lines of the text of ``label``, its own QLabel
+    measured with that many: a character from another font can make a line higher than
+    the label's own font does, and a font with leading (the gap between two lines) makes
+    several lines higher than as many times one. A selectable QLabel counts that gap
+    after the last line too, so it is the higher of the two kinds."""
     line = "x" + label.text().replace("\n", " ")
-    return label.fontMetrics().boundingRect(QRect(0, 0, 1 << 20, 10_000), 0, line).height()
+    several = QLabel("\n".join(lines * [line]))
+    several.setTextFormat(Qt.TextFormat.PlainText)
+    several.setFont(label.font())
+    painted = several.sizeHint().height()
+    several.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return max(painted, several.sizeHint().height())
 
 
 def drawn_height(label):
@@ -270,7 +281,8 @@ def drawn_height(label):
     shows whole, and the height of the lines shown for one that is elided or broken."""
     shown = label.shown_text()
     lines = label.fontMetrics().boundingRect(QRect(0, 0, 10_000, 10_000), 0, shown).height()
-    if shown.endswith("…") or not label.text():
+    # Qt elides with three full stops in a font that has no "…".
+    if shown.endswith(("…", "...")) or not label.text():
         return lines
     return max(lines, QLabel.heightForWidth(label, label.width()))
 
@@ -355,6 +367,77 @@ def test_an_elided_label_is_high_enough_for_every_row_of_its_text(qtbot, font_sc
             if label.minimumSizeHint().height() < asked:  # what the window has room for
                 cut.append((scale, name, "minimum", label.minimumSizeHint().height(), asked))
     assert not cut
+
+
+@quiet
+def test_an_elided_label_has_room_for_its_lines_in_every_font(qtbot, qapp):
+    """In the platform's own font and in one installed font of each different leading
+    (none, positive, negative): the least height holds the lines, however they are drawn."""
+    fonts = {}
+    for family in (qapp.font().family(), *QFontDatabase.families()):
+        font = QFont(qapp.font())
+        font.setFamily(family)
+        fonts.setdefault(round(QFontMetricsF(font).leading(), 1), font)
+    wrong = []
+    for font in fonts.values():
+        for scale in (*ROUNDING_SCALES, 1.25, 1.5):
+            for selectable in (False, True):
+                label = ElidedLabel(lines=6)
+                qtbot.addWidget(label)
+                label.setFont(scaled(font, scale))
+                if selectable:
+                    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                for words in ("\n".join(6 * ["xg"]), 200 * "my papers ", 200 * "\u4e00 gy "):
+                    label.setText(words)
+                    label.resize(300, label.heightForWidth(300))
+                    least = label.minimumSizeHint().height()
+                    if least < max(label.height(), drawn_height(label)):
+                        wrong.append((font.family(), scale, selectable, words[:9], least))
+    assert not wrong
+
+
+# Run by the test below in a Python of its own: the fonts are read once a process.
+WITHOUT_FONTS = """
+import sys
+import pytest
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QApplication
+app = QApplication(["test"])
+if QFontMetrics(app.font()).leading() <= 0:
+    sys.exit("the font still has no leading: this rehearses nothing")
+sys.exit(pytest.main(sys.argv[1:]))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="takes the fonts away through fontconfig")
+def test_the_labels_and_buttons_have_room_where_qt_finds_no_font(tmp_path):
+    """The Windows job, on Linux. Off-screen Qt finds no font there and draws boxes, in
+    a stand-in font that is wide and, unlike the usual Linux font, has leading."""
+    (tmp_path / "fonts").mkdir()
+    config = tmp_path / "fonts.conf"
+    config.write_text(
+        '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
+        f"<dir>{tmp_path}/fonts</dir><cachedir>{tmp_path}/cache</cachedir></fontconfig>"
+    )
+    chosen = (
+        test_no_read_button_is_cut_at_the_minimum_size,
+        test_an_elided_label_is_high_enough_for_every_row_of_its_text,
+        test_the_detail_is_whole_where_there_is_room_and_elided_at_the_minimum_size,
+        test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis,
+    )
+    names = " or ".join(test.__name__ for test in chosen)
+    options = ["-q", "-m", "gui", "-p", "no:cacheprovider", f"--basetemp={tmp_path}/run"]
+    # The stand-in font is as wide as OPTAR_TEST_FONT_SCALE makes the usual one.
+    env = {k: v for k, v in os.environ.items() if k != "OPTAR_TEST_FONT_SCALE"}
+    run = subprocess.run(
+        [sys.executable, "-c", WITHOUT_FONTS, *options, "-k", f"own and ({names})", __file__],
+        env={**env, "FONTCONFIG_FILE": str(config), "QT_QPA_PLATFORM": "offscreen"},
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert run.returncode == 0, run.stdout[-5000:] + run.stderr[-2000:]
+    assert "5 passed" in run.stdout, run.stdout[-500:]
 
 
 @quiet
@@ -459,13 +542,13 @@ def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_
         label = tab.summary
         at_its_minimum_size(qtbot, window)
         margins = label.contentsMargins()
-        most = 3 * line_height(label) + margins.top() + margins.bottom()
         for name in (30 * "my old papers " + ".tar", 6 * UNBREAKABLE):
             tab.controller.note = text.Words(text.saved_message, f"/home/u/{name}", 250_000)
             tab.refresh()
             qtbot.wait(50)
             lines = label.shown_text().split("\n")
             assert label.isVisible(), code
+            most = lines_height(label, 3) + margins.top() + margins.bottom()
             assert label.height() <= most, (code, label.height(), most)
             assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
             width = label.contentsRect().width()
@@ -478,7 +561,7 @@ def test_the_summary_is_at_most_three_lines_and_ends_in_an_ellipsis(qtbot, make_
         window.resize(*DEFAULT_SIZE)
         qtbot.wait(50)
         assert label.shown_text() == label.text()
-        assert label.height() <= max(line_height(label), tab.save_button.height())
+        assert label.height() <= max(lines_height(label, 1), tab.save_button.height())
 
 
 @quiet
@@ -519,7 +602,7 @@ def assert_three_lines(label, code):
     lines = label.shown_text().split("\n")
     assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
     margins = label.contentsMargins()
-    most = 3 * line_height(label) + margins.top() + margins.bottom()
+    most = lines_height(label, 3) + margins.top() + margins.bottom()
     assert label.height() <= most, (code, label.height(), most)
     assert label.textFormat() == Qt.TextFormat.PlainText
     assert label.toolTip() == plain_tooltip(label.text()), code
