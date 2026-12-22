@@ -20,8 +20,9 @@ from PySide6.QtWidgets import QPushButton, QRadioButton, QStyle, QStyleOptionVie
 from optar import i18n
 from optar_gui import text
 from optar_gui.document import Progress
+from optar_gui.elided import plain_tooltip
 from optar_gui.main_window import MainWindow
-from optar_gui.read_tab import ReadController, _plain_tooltip
+from optar_gui.read_tab import ReadController
 from optar_gui.work import Cancelled, ScanWork, process_scan
 from tests.gui.conftest import _OFFSCREEN_FONT_WARNINGS as OFFSCREEN_FONT_WARNINGS
 from tests.gui.conftest import MARK
@@ -201,7 +202,7 @@ def test_a_saved_file_note_does_not_widen_the_window(qtbot, make_window):
             assert window.minimumSizeHint().width() <= before, (code, name)
             assert tab.summary.textFormat() == Qt.TextFormat.PlainText
             tooltip = tab.summary.toolTip()
-            assert tooltip == _plain_tooltip(tab.summary.text()), (code, name)
+            assert tooltip == plain_tooltip(tab.summary.text()), (code, name)
 
 
 def at_its_minimum_size(qtbot, window):
@@ -299,6 +300,73 @@ def test_no_write_button_is_squeezed_at_the_minimum_size(qtbot, make_window, tmp
                 if button.height() < button.minimumSizeHint().height()
             ]
     assert not squeezed
+
+
+# A status worded from untrusted text of any length: many words, and one word.
+LONG_STATUSES = (60 * "my old <b>papers</b> ", 10 * UNBREAKABLE)
+# A name of 500 different characters the printed label has no glyph for: the warning
+# under the form lists each of them.
+UNPRINTABLE = "".join(chr(0x4E00 + i) for i in range(500))
+
+
+def assert_three_lines(label, code):
+    """``label`` shows exactly three lines, elided, with its whole text in the tooltip."""
+    lines = label.shown_text().split("\n")
+    assert len(lines) == 3 and lines[-1].endswith("…"), (code, lines)
+    margins = label.contentsMargins()
+    most = 3 * label.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
+    assert label.height() <= most, (code, label.height(), most)
+    assert label.textFormat() == Qt.TextFormat.PlainText
+    assert label.toolTip() == plain_tooltip(label.text()), code
+
+
+@quiet
+def test_the_write_tabs_status_is_at_most_three_lines_and_ends_in_an_ellipsis(
+    qtbot, make_window
+):
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code, tab=1)
+        tab = window.write_tab
+        for status in LONG_STATUSES:
+            tab._show_status(text.Words(text.create_failed, status))
+            at_its_minimum_size(qtbot, window)
+            assert status in tab.status.text()
+            assert_three_lines(tab.status, code)
+
+
+@quiet
+def test_the_write_tabs_name_warning_is_at_most_three_lines(qtbot, make_window, tmp_path):
+    source = tmp_path / LONG
+    source.write_bytes(bytes(1000))
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code, tab=1)
+        tab = window.write_tab
+        tab.set_file(str(source))
+        qtbot.waitUntil(lambda tab=tab: tab.prepared, timeout=TIMEOUT)
+        tab.name_edit.setText(UNPRINTABLE)
+        at_its_minimum_size(qtbot, window)
+        assert_three_lines(tab.warning, code)
+        assert window.minimumSizeHint().height() <= SMALL_SCREEN[1], code
+
+
+@quiet
+def test_a_long_status_does_not_raise_the_windows_minimum_beyond_three_lines(
+    qtbot, make_window
+):
+    for code in i18n.ORDER:
+        window = make_window(Stepper(), language=code, tab=1)
+        tab = window.write_tab
+        before = window.minimumSizeHint().width()
+        tab._show_status("one\ntwo\nthree")
+        at_its_minimum_size(qtbot, window)
+        three = window.minimumSizeHint()
+        for status in LONG_STATUSES:
+            tab._show_status(text.Words(text.create_failed, status))
+            at_its_minimum_size(qtbot, window)
+            hint = window.minimumSizeHint()
+            assert hint == three and hint.width() == before, (code, hint, three, before)
+            assert hint.width() <= DEFAULT_SIZE[0] and hint.height() <= DEFAULT_SIZE[1], code
+            assert hint.width() <= SMALL_SCREEN[0] and hint.height() <= SMALL_SCREEN[1], code
 
 
 @quiet
@@ -422,7 +490,7 @@ def test_the_tooltip_of_a_scan_being_read_is_its_row_and_markup_is_shown_literal
     assert GuiQt.mightBeRichText(tip)  # declared rich, and the markup in it is escaped
     for raw in (name, "<b>x</b> & y\nsecond  line"):  # shown literally, newline and spaces kept
         document = QTextDocument()
-        document.setHtml(_plain_tooltip(raw))
+        document.setHtml(plain_tooltip(raw))
         assert document.toPlainText() == raw
     assert "<b>" not in tip and "&lt;b&gt;x&lt;i&gt;&amp;amp;.png" in tip
     # Plain rows are the row itself and are shown as plain text.

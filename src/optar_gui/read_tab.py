@@ -63,7 +63,6 @@ own reading.
 from __future__ import annotations
 
 import dataclasses
-import html
 import os
 import threading
 import time
@@ -80,8 +79,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette, QTextLayout, QTextOption
-from PySide6.QtGui import Qt as GuiQt  # Qt.mightBeRichText lives in this one
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -118,6 +116,7 @@ from optar_gui.document import (
     expand_paths,
     paper_for_size,
 )
+from optar_gui.elided import ElidedLabel, plain_tooltip
 from optar_gui.flow import FlowLayout
 from optar_gui.jobs import JobRunner
 from optar_gui.preview import ScanPreview
@@ -715,15 +714,6 @@ LIST_SHARE = 38
 _PARTS_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
-def _plain_tooltip(label: str) -> str:
-    """The row's full text as a tooltip that Qt shows as plain text: Qt shows a
-    tooltip as rich text when it looks like it (``<b>x</b>.png``), and file names and
-    label text are untrusted, so such a text is escaped and marked as rich text."""
-    if GuiQt.mightBeRichText(label):
-        return f'<qt><p style="white-space:pre-wrap">{html.escape(label, quote=False)}</p></qt>'
-    return label
-
-
 class _RowModel(QAbstractListModel):
     """The rows of the page list: (kind, key, text, bar), updated in place when it can be.
 
@@ -753,7 +743,7 @@ class _RowModel(QAbstractListModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return label
         if role == Qt.ItemDataRole.ToolTipRole:
-            return _plain_tooltip(label)
+            return plain_tooltip(label)
         if role == Qt.ItemDataRole.FontRole and kind in ("title", "section"):
             return self._bold
         if role == FRACTION_ROLE and bar is not None:
@@ -945,78 +935,6 @@ class _RowDelegate(QStyledItemDelegate):
             painter.restore()
 
 
-class _SummaryLabel(QLabel):
-    """A plain-text label drawn on at most ``LINES`` lines, the last one elided.
-
-    A word too long for a line is broken anywhere. ``text()`` stays the whole text
-    (accessibility reads it); ``shown_text()`` is what is drawn. The lines are worked
-    out for the width in use whenever they are needed, so nothing is kept to go stale.
-    The minimum height is always that of ``LINES`` lines, so the window's minimum
-    size has room for them; a shorter text takes only the height it needs.
-    """
-
-    LINES = 3
-
-    def __init__(self, parent: QWidget | None = None, **properties) -> None:
-        super().__init__(parent, **properties)
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setWordWrap(True)  # so that layouts ask for the height for a width
-
-    def shown_text(self) -> str:
-        """The text as drawn at the present width, its lines separated by newlines."""
-        return "\n".join(self._lines(self.contentsRect().width()))
-
-    def _lines(self, width: int) -> list[str]:
-        whole = self.text().replace("\n", "\u2028")  # a line break to QTextLayout
-        layout = QTextLayout(whole, self.font(), self)
-        option = QTextOption()
-        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        layout.setTextOption(option)
-        starts = []
-        layout.beginLayout()
-        while len(starts) <= self.LINES and (line := layout.createLine()).isValid():
-            line.setLineWidth(max(width, 1))
-            starts.append(line.textStart())
-        layout.endLayout()
-        # QTextLayout counts in UTF-16 units, as a character outside the BMP is two.
-        units = whole.encode("utf-16-le", "surrogatepass")
-        cuts = [2 * start for start in starts[: self.LINES]] + [len(units)]
-        lines = [
-            units[a:b].decode("utf-16-le", "surrogatepass").rstrip("\u2028 ")
-            for a, b in zip(cuts, cuts[1:], strict=False)
-        ]
-        if len(starts) > self.LINES:
-            rest = lines[-1].replace("\u2028", " ")
-            lines[-1] = self.fontMetrics().elidedText(rest, Qt.TextElideMode.ElideRight, width)
-        return lines
-
-    def _height_of(self, lines: int) -> int:
-        margins = self.contentsMargins()
-        return lines * self.fontMetrics().lineSpacing() + margins.top() + margins.bottom()
-
-    def hasHeightForWidth(self) -> bool:  # noqa: N802
-        return True  # QLabel says no while it is empty, and would get the full minimum
-
-    def heightForWidth(self, width: int) -> int:  # noqa: N802
-        margins = self.contentsMargins()
-        return self._height_of(len(self._lines(width - margins.left() - margins.right())))
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(super().minimumSizeHint().width(), self._height_of(self.LINES))
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        self.style().drawItemText(
-            painter,
-            self.contentsRect(),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            self.palette(),
-            self.isEnabled(),
-            self.shown_text(),
-            self.foregroundRole(),
-        )
-
-
 class ReadTab(QWidget):
     """The view of the reading tab; all wording comes from ``text``."""
 
@@ -1069,8 +987,7 @@ class ReadTab(QWidget):
 
         # It wraps and never sets the window's minimum width: a saved file's note,
         # a long translation or a long file name (whole in the tooltip) cannot widen it.
-        self.summary = _SummaryLabel(objectName="summaryLabel")
-        self.summary.setMinimumWidth(1)
+        self.summary = ElidedLabel(objectName="summaryLabel")
         self.save_button = QPushButton(objectName="saveButton")
         self.save_button.clicked.connect(self._on_save)
 
@@ -1248,7 +1165,6 @@ class ReadTab(QWidget):
         self.caution.setVisible(caution is not None)
         bar_text = self.controller.summary_text()
         self.summary.setText(bar_text)
-        self.summary.setToolTip(_plain_tooltip(bar_text))
         self.save_button.setEnabled(self.controller.can_save)
         self.start_by_hand_button.setEnabled(doc.can_start_by_hand)
         self._show_selection()
