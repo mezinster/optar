@@ -698,7 +698,7 @@ def test_replace_by_hand_with_a_scan_whose_decode_fails_keeps_the_page(qtbot, fa
     assert doc.pages()[0].spare_ids == (letter,)
     assert notices == [
         "letter.png was not used for page 1: it could not be read "
-        f"({NOT_DECODABLE}), so page 1 keeps the scan it has."
+        "(Could not be decoded in any orientation), so page 1 keeps the scan it has."
     ]
     assert fakes.calls[-1] == ("letter.png", A_FMT)
 
