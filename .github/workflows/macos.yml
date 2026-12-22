@@ -36,7 +36,7 @@ defaults:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,7 +48,7 @@ jobs:
       - run: pytest -q -m "not gs and not slow and not gui"
 
   gui:
-    runs-on: macos-15
+    runs-on: macos-latest
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -64,7 +64,7 @@ jobs:
   build:
     uses: ./.github/workflows/build.yml
     with:
-      os: macos-15
+      os: macos-latest
       asset: macos-arm64
       tag: ${{ inputs.tag || '' }}
 
