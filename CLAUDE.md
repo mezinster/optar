@@ -37,6 +37,8 @@ Rules:
 - The claims tests (`tests/unit/test_claims.py`, marked `slow`) are the project's claims about simulated scans. Do not loosen them or change the simulator's defaults to make them pass. Run them with `.venv/bin/pytest -q -m slow tests/unit/test_claims.py`.
 - The user's real scans are never copied into the repository, so `tests/scans` stays empty of scans.
 - Languages (`en`, `ru`, `uk`, `be`, `pl`, `ka`, `tr`, `it`, `es`): the wording of the application and the command-line program is the catalogues `src/optar/locale/<code>.toml`. Only `cli.py` imports `optar.i18n` from the library; `optar_gui/text.py` is the window's only door to the catalogue and imports it lazily. A new or changed string is added to all nine catalogues in the same pull request. English output stays byte-for-byte what it was; command names, option names and file names are never translated.
+- The `C` or `POSIX` locale ends the search for a language with English (`i18n.pick_language`): a later locale variable or the system's language is not looked at. `OPTAR_LANG` is still asked first.
+- A catalogue other than English that cannot be read (malformed, undecodable, unreadable file) counts as absent everywhere: it is left out of `i18n.languages()`, skipped by `pick_language`, and never stops the program or the window. A broken `en.toml` still raises, and `optar-gui --self-test` fails unless all nine catalogues load.
 - Translated pages are `docs/<page>.<code>.md` and carry `source_hash` (the `git hash-object` of the English page), the English id on every heading (`{ #id }`) and code blocks unchanged. `docs/format.md` in English is the normative one. `tools/translation_status.py` lists stale pages. The rules for translators are in `docs/superpowers/translation-brief.md`.
 - The user documentation is the Markdown under `docs/` (not `docs/superpowers`, which is working papers and is not published). `.github/workflows/docs.yml` builds it with MkDocs and publishes it to GitHub Pages from `master`. Check it with `.venv/bin/pip install -e '.[docs]'` and `.venv/bin/mkdocs build --strict`. The README is a short overview that links to the site: user-facing detail goes into `docs/`, not into the README. Screenshots in `docs/img` are made from generated pages only.
 
@@ -47,6 +49,7 @@ Rules:
 - No scan is read, decoded, hashed or saved on the interface thread; use the jobs.
 - Every user-visible string lives in `text.py`.
 - Untrusted text (label text, file names) is shown as plain text, never as rich text.
+- Untrusted text of any length (a file name, a status or a warning that carries one) is shown in an `ElidedLabel` (`elided.py`), with the whole text in its plain tooltip, so that it cannot set the window's minimum size. A tab's minimum height counts its wrapped labels and stays bounded.
 
 ## History: `lega-c`
 
